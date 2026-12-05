@@ -189,8 +189,7 @@ void WifiProvisioning::start_softap_provision_flow()
     WifiHelper::SoftApParams softap_params;
     if (get_wifi_softap_params(softap_params)) {
         BROOKESIA_LOGW(
-            "\nSoftAP provisioning started. Connect to '%1%' (password: '%2%') to provision WiFi\n",
-            softap_params.ssid, softap_params.password
+            "\nSoftAP provisioning started. Connect to '%1%' to provision WiFi\n", softap_params.ssid
         );
     }
 }
