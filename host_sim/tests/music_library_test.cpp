@@ -215,6 +215,41 @@ int test_corrupt_inputs(const fs::path &dir)
     return 0;
 }
 
+// Frame and extended-header sizes near UINT32_MAX must stop the tag walk.
+int test_wrapping_sizes(const fs::path &dir)
+{
+    music::TrackMeta meta;
+    CallCounter counter;
+    counter.cancel_after = 64;
+    const music::ParseOptions options{counter_cancelled, &counter};
+
+    Bytes wrap_frame = text("XXXX");
+    append(wrap_frame, be32(0xFFFFFFF6u));
+    wrap_frame.push_back(0);
+    wrap_frame.push_back(0);
+    Bytes frames = text_frame(3, "TALB", 0, text("Kept Album"));
+    append(frames, wrap_frame);
+    append(frames, text_frame(3, "TIT2", 0, text("Hidden Title")));
+    Bytes file = id3v2(3, frames, 64);
+    append(file, mpeg_frames(4));
+    write_file(dir / "wrap_frame.mp3", file);
+    CHECK(parse(dir / "wrap_frame.mp3", meta, options) == music::ParseResult::Ok);
+    CHECK(std::strcmp(meta.album, "Kept Album") == 0);
+    CHECK(meta.title[0] == '\0');
+    CHECK(counter.calls < 64);
+
+    counter.calls = 0;
+    Bytes ext = be32(0xFFFFFFFCu);
+    append(ext, text_frame(3, "TIT2", 0, text("Hidden Title")));
+    Bytes ext_file = id3v2(3, ext, 64, 0x40);
+    append(ext_file, mpeg_frames(4));
+    write_file(dir / "wrap_ext.mp3", ext_file);
+    CHECK(parse(dir / "wrap_ext.mp3", meta, options) == music::ParseResult::Ok);
+    CHECK(meta.title[0] == '\0');
+    CHECK(counter.calls < 64);
+    return 0;
+}
+
 int test_cancel(const fs::path &dir)
 {
     music::TrackMeta meta;
@@ -316,6 +351,7 @@ int main(int argc, char **argv)
     rc = rc ? rc : test_large_cover_is_skipped(files);
     rc = rc ? rc : test_id3v1_and_fallbacks(files);
     rc = rc ? rc : test_corrupt_inputs(files);
+    rc = rc ? rc : test_wrapping_sizes(files);
     rc = rc ? rc : test_cancel(files);
     rc = rc ? rc : test_library(root / "sd");
     if (rc == 0 && argc > 1) rc = test_samples(argv[1]);

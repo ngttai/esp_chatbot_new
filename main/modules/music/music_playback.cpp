@@ -94,7 +94,12 @@ void music_playback_start(void)
     Context *c = ctx.get();
     auto push = [c](QueuedEvent event) {
         std::lock_guard<std::mutex> lock(c->queue_mutex);
-        if (c->queue.size() >= kMaxQueuedEvents) c->queue.pop_front();
+        // A repeated Playing/Paused adds nothing; every other event changes the player.
+        if (!event.failure && event.state != music::BackendState::Idle && !c->queue.empty() &&
+                !c->queue.back().failure && c->queue.back().state == event.state) {
+            return;
+        }
+        if (c->queue.size() == kMaxQueuedEvents) MUSIC_WARN("event queue above %u", unsigned(kMaxQueuedEvents));
         c->queue.push_back(event);
     };
     c->backend = music::make_audio_backend(
