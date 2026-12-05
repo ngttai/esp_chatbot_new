@@ -204,6 +204,7 @@ static void close_quick_settings_immediate(void);
 static void set_wlan_enabled(bool enabled, lv_obj_t *source);
 static void quick_wifi_button_changed(lv_event_t *e);
 static void sync_password_keyboard(bool show);
+static void wlan_kb_update_ok_enabled(void);
 
 typedef struct {
     uint32_t child_idx;
@@ -1555,8 +1556,12 @@ static void wlan_password_pressed(lv_event_t *e)
 {
     LV_UNUSED(e);
     /* Tapping the password field back in after dismissing the keyboard should bring it
-     * back, matching firmware's touch-on-text-edit case in its gesture handler. */
-    sync_password_keyboard(true);
+     * back, matching firmware's touch-on-text-edit case in its gesture handler.
+     * The typed text and the keyboard mode are kept. */
+    if(wlan_keyboard_container == NULL) return;
+    lv_obj_remove_flag(wlan_keyboard_container, LV_OBJ_FLAG_HIDDEN);
+    lv_keyboard_set_textarea(wlan_keyboard, settings_wlan_password);
+    wlan_kb_update_ok_enabled();
 }
 
 static void wlan_keyboard_cancelled(lv_event_t *e)
@@ -2446,6 +2451,18 @@ bool speaker_ui_set_wlan_password(const char *text)
 {
     if(settings_wlan_password == NULL || text == NULL) return false;
     lv_textarea_set_text(settings_wlan_password, text);
+    return true;
+}
+
+const char *speaker_ui_get_wlan_password(void)
+{
+    return settings_wlan_password != NULL ? lv_textarea_get_text(settings_wlan_password) : "";
+}
+
+bool speaker_ui_press_wlan_password(void)
+{
+    if(settings_wlan_password == NULL) return false;
+    lv_obj_send_event(settings_wlan_password, LV_EVENT_PRESSED, NULL);
     return true;
 }
 

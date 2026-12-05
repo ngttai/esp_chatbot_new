@@ -106,6 +106,8 @@ bool speaker_ui_set_touch_sensor_on(bool enabled);
 bool speaker_ui_is_wlan_keyboard_visible(void);
 bool speaker_ui_wlan_keyboard_bound(void);
 bool speaker_ui_set_wlan_password(const char *text);
+const char *speaker_ui_get_wlan_password(void);
+bool speaker_ui_press_wlan_password(void);
 bool speaker_ui_confirm_wlan_password(void);
 bool speaker_ui_set_softap_credentials(const char *ssid, const char *password);
 

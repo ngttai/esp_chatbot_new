@@ -1662,6 +1662,18 @@ int test_wlan_keyboard(InputInjector &input)
         return 26;
     }
 
+    // Pressing the field keeps the typed text and brings the keyboard back.
+    const bool text_kept = with_ui_lock([]() {
+        speaker_ui_set_wlan_password("partial");
+        speaker_ui_press_wlan_password();
+        return std::strcmp(speaker_ui_get_wlan_password(), "partial") == 0 &&
+               speaker_ui_is_wlan_keyboard_visible() && speaker_ui_wlan_keyboard_bound();
+    });
+    if (!text_kept) {
+        std::fprintf(stderr, "Pressing the password field should keep the typed text\n");
+        return 97;
+    }
+
     with_ui_lock([]() {
         speaker_ui_set_wlan_password("longenoughpassword");
         speaker_ui_confirm_wlan_password();
