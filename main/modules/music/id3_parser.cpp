@@ -229,7 +229,9 @@ V2Result parse_id3v2(Reader &reader, TrackMeta &meta)
     if (flags & 0x40) {
         uint8_t ext[4];
         if (!reader.read_at(10, ext, sizeof(ext))) return result;
-        pos += major == 4 ? synchsafe(ext) : be32(ext) + 4;
+        const uint64_t ext_size = major == 4 ? uint64_t(synchsafe(ext)) : uint64_t(be32(ext)) + 4;
+        if (ext_size > end - pos) return result;
+        pos += uint32_t(ext_size);
     }
 
     bool have_title = false, have_artist = false, have_album = false, have_tlen = false;
@@ -243,7 +245,7 @@ V2Result parse_id3v2(Reader &reader, TrackMeta &meta)
         }
         if (!valid_id) break;
         const uint32_t size = major == 4 ? synchsafe(fh + 4) : be32(fh + 4);
-        if (size == 0 || pos + 10 + size > end) break;
+        if (size == 0 || size > end - pos - 10) break;
 
         const uint8_t fl = fh[9];
         const bool skip_flags = major == 4 ? (fl & 0x0C) != 0 : (fl & 0xC0) != 0;

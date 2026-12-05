@@ -76,5 +76,25 @@ int main() {
     const int superseded = backend->stops;
     music_playback_pump();
     CHECK(backend->stops == superseded);
-    std::puts("PASS: rejected app-exit Stop is retried, accepted Stop settles, explicit Play supersedes old intent");
+    // The Idle that completes a track switch survives a burst of later events.
+    backend->event(music::BackendState::Idle);
+    backend->event(music::BackendState::Playing);
+    music_playback_pump();
+    CHECK(state() == MUSIC_PLAYBACK_PLAYING);
+    CHECK(music_playback_play(3));
+    backend->event(music::BackendState::Idle);
+    for (int i = 0; i < 70; ++i) backend->event(music::BackendState::Playing);
+    music_playback_pump();
+    music_playback_info_t info{};
+    music_playback_get_info(&info);
+    CHECK(info.state == MUSIC_PLAYBACK_PLAYING);
+    CHECK(info.index == 3);
+    for (int i = 0; i < 40; ++i) {
+        backend->event(music::BackendState::Paused);
+        backend->event(music::BackendState::Playing);
+    }
+    backend->event(music::BackendState::Idle);
+    music_playback_pump();
+    CHECK(state() == MUSIC_PLAYBACK_ENDED);
+    std::puts("PASS: rejected app-exit Stop is retried, accepted Stop settles, explicit Play supersedes old intent, queued Idle is never dropped");
 }

@@ -124,7 +124,8 @@ Buffer decode(const Buffer &encoded, size_t size, unsigned &width, unsigned &hei
     int length = 0;
     if (jpeg_dec_parse_header(decoder, &io, &header) == JPEG_ERR_OK && header.width && header.height &&
         header.width <= kMaxDimension && header.height <= kMaxDimension &&
-        jpeg_dec_get_outbuf_len(decoder, &length) == JPEG_ERR_OK && length > 0 &&
+        jpeg_dec_get_outbuf_len(decoder, &length) == JPEG_ERR_OK &&
+        size_t(length) >= size_t(header.width) * header.height * 2 &&
         size_t(length) <= size_t(kMaxDimension) * kMaxDimension * 2) {
         pixels = allocate(length);
         io.outbuf = pixels.get();
