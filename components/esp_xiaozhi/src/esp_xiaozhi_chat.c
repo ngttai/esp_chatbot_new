@@ -507,7 +507,8 @@ static esp_err_t esp_xiaozhi_chat_hello_handler(esp_xiaozhi_chat_t *xiaozhi_chat
 static esp_err_t esp_xiaozhi_chat_goodbye_handler(esp_xiaozhi_chat_t *xiaozhi_chat, cJSON *root)
 {
     cJSON *session_id = cJSON_GetObjectItem(root, "session_id");
-    if (session_id == NULL || strcmp(xiaozhi_chat->session_id, session_id->valuestring) == 0) {
+    if (session_id == NULL ||
+            (cJSON_IsString(session_id) && strcmp(xiaozhi_chat->session_id, session_id->valuestring) == 0)) {
         esp_xiaozhi_chat_clear_mcp_session_state(xiaozhi_chat, xiaozhi_chat->session_id);
         esp_event_post(ESP_XIAOZHI_CHAT_EVENTS, ESP_XIAOZHI_CHAT_EVENT_SERVER_GOODBYE, NULL, 0, portMAX_DELAY);
     }

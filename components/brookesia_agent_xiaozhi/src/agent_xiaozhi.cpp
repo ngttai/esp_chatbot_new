@@ -132,6 +132,12 @@ esp_err_t on_keystore_nvs_commit(nvs_ops_handle_t handle)
     return ESP_OK;
 }
 
+// Tells a missing key or namespace apart from other storage errors.
+bool is_keystore_key_missing(const std::string &error)
+{
+    return error.find("not found") != std::string::npos || error.find("NOT_FOUND") != std::string::npos;
+}
+
 esp_err_t on_keystore_nvs_get_str(nvs_ops_handle_t handle, const char *key, char *out_value, size_t *length)
 {
     BROOKESIA_LOG_TRACE_GUARD();
@@ -150,7 +156,7 @@ esp_err_t on_keystore_nvs_get_str(nvs_ops_handle_t handle, const char *key, char
     auto key_result = make_keystore_key(key);
     BROOKESIA_CHECK_FALSE_RETURN(key_result, ESP_FAIL, "%1%", key_result.error());
     auto result = StorageHelper::get_key_value<std::string>(nspace, key_result.value());
-    if (!result && result.error().find("ESP_ERR_NVS_NOT_FOUND")) {
+    if (!result && is_keystore_key_missing(result.error())) {
         BROOKESIA_LOGW("Key '%1%' not found in NVS, returning empty string", key);
         return ESP_ERR_NOT_FOUND;
     }
@@ -158,11 +164,16 @@ esp_err_t on_keystore_nvs_get_str(nvs_ops_handle_t handle, const char *key, char
     BROOKESIA_CHECK_FALSE_RETURN(
         result, ESP_FAIL, "Failed to get (key: %1%) string from NVS: %2%", key, result.error()
     );
+    BROOKESIA_CHECK_FALSE_RETURN(*length > 0, ESP_FAIL, "Invalid buffer length");
 
-    auto out_len = std::min(*length, result.value().size()) + 1;
-    strncpy(out_value, result.value().c_str(), out_len - 1);
-    out_value[out_len - 1] = '\0';
-    *length = out_len;
+    // Truncate so that the value and its terminator fit the caller's buffer.
+    const auto copy_len = std::min(*length - 1, result.value().size());
+    if (copy_len < result.value().size()) {
+        BROOKESIA_LOGW("Value of key '%1%' truncated to %2% bytes", key, copy_len);
+    }
+    memcpy(out_value, result.value().data(), copy_len);
+    out_value[copy_len] = '\0';
+    *length = copy_len + 1;
 
     BROOKESIA_LOGD("Keystore get '%1%':'%2%'", key, out_value);
 
@@ -206,10 +217,14 @@ esp_err_t on_keystore_nvs_get_i32(nvs_ops_handle_t handle, const char *key, int3
     auto key_result = make_keystore_key(key);
     BROOKESIA_CHECK_FALSE_RETURN(key_result, ESP_FAIL, "%1%", key_result.error());
     auto result = StorageHelper::get_key_value<int32_t>(nspace, key_result.value());
-    if (!result && result.error().find("ESP_ERR_NVS_NOT_FOUND")) {
-        BROOKESIA_LOGW("Key '%1%' not found in NVS, returning empty string", key);
+    if (!result && is_keystore_key_missing(result.error())) {
+        BROOKESIA_LOGW("Key '%1%' not found in NVS", key);
         return ESP_ERR_NOT_FOUND;
     }
+
+    BROOKESIA_CHECK_FALSE_RETURN(
+        result, ESP_FAIL, "Failed to get (key: %1%) int from NVS: %2%", key, result.error()
+    );
 
     *out_value = result.value();
 

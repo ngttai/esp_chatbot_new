@@ -487,7 +487,8 @@ void WeatherService::run()
         if (refresh(error)) {
             retry_seconds = INITIAL_RETRY_SECONDS;
             const auto minutes = WeatherConfig::get_instance().get().refresh_minutes;
-            vTaskDelay(pdMS_TO_TICKS(static_cast<uint32_t>(minutes) * 60 * 1000));
+            // Tick math in 64 bits: pdMS_TO_TICKS wraps above about 71 minutes.
+            vTaskDelay(static_cast<TickType_t>(static_cast<uint64_t>(minutes) * 60 * configTICK_RATE_HZ));
         } else {
             set_failure(error);
             vTaskDelay(pdMS_TO_TICKS(retry_seconds * 1000));

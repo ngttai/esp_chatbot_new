@@ -241,7 +241,7 @@ bq27220_handle_t bq27220_init(const bq27220_config_t *config)
     bq27220_set_parameter_u16(handle, AddressStartDOD20, cedv->DOD20);
     bq27220_set_parameter_u16(handle, AddressStartDOD30, cedv->DOD30);
     bq27220_set_parameter_u16(handle, AddressStartDOD40, cedv->DOD40);
-    bq27220_set_parameter_u16(handle, AddressStartDOD50, cedv->DOD40);
+    bq27220_set_parameter_u16(handle, AddressStartDOD50, cedv->DOD50);
     bq27220_set_parameter_u16(handle, AddressStartDOD60, cedv->DOD60);
     bq27220_set_parameter_u16(handle, AddressStartDOD70, cedv->DOD70);
     bq27220_set_parameter_u16(handle, AddressStartDOD80, cedv->DOD80);
