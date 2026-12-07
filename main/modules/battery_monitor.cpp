@@ -16,6 +16,8 @@ namespace {
 
 constexpr char TAG[] = "battery_monitor";
 constexpr uint32_t MONITOR_PERIOD_MS = 1000;
+// Consecutive failed samples before the last good sample is dropped
+constexpr uint8_t MAX_FAILED_SAMPLES = 5;
 
 // Keep the VoCat v1.0 battery profile byte-for-byte equivalent to esp_speaker.
 const ParamCEDV CEDV_PROFILE = {
@@ -147,27 +149,29 @@ void BatteryMonitor::sample()
         return;
     }
 
-    BatteryStatus status = {};
-    if (bq27220_get_battery_status(gauge_, &status) != BQ27220_SUCCESS) {
-        valid_.store(false);
-        revision_.fetch_add(1);
+    bq27220_measurement_t measurement = {};
+    bool sampled = bq27220_read_measurement(gauge_, &measurement);
+    if (sampled && (measurement.state_of_charge > 100)) {
+        ESP_LOGW(TAG, "Ignoring invalid battery SOC: %u", measurement.state_of_charge);
+        sampled = false;
+    }
+    if (!sampled) {
+        // Keep the last good sample across short read failures.
+        if (failed_samples_ < MAX_FAILED_SAMPLES) {
+            ++failed_samples_;
+        }
+        if ((failed_samples_ >= MAX_FAILED_SAMPLES) && valid_.load()) {
+            valid_.store(false);
+            revision_.fetch_add(1);
+        }
         return;
     }
 
-    const uint16_t raw_percentage = bq27220_get_state_of_charge(gauge_);
-    const uint16_t voltage = bq27220_get_voltage(gauge_);
-    const int16_t current = bq27220_get_current(gauge_);
-    if (raw_percentage > 100) {
-        ESP_LOGW(TAG, "Ignoring invalid battery SOC: %u", raw_percentage);
-        valid_.store(false);
-        revision_.fetch_add(1);
-        return;
-    }
-
-    percentage_.store(static_cast<uint8_t>(raw_percentage));
-    voltage_mv_.store(voltage);
-    current_ma_.store(current);
-    charging_.store(status.DSG == 0);
+    failed_samples_ = 0;
+    percentage_.store(static_cast<uint8_t>(measurement.state_of_charge));
+    voltage_mv_.store(measurement.voltage_mv);
+    current_ma_.store(measurement.current_ma);
+    charging_.store(measurement.status.DSG == 0);
     valid_.store(true);
     revision_.fetch_add(1);
 }

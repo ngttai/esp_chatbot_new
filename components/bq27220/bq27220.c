@@ -18,6 +18,8 @@ static const char *TAG = "bq27220";
 // device id
 #define BQ27220_DEVICE_ID 0x0220
 #define delay_ms(x) vTaskDelay(pdMS_TO_TICKS(x))
+// Attempts for profile reads and writes before giving up
+#define BQ27220_IO_ATTEMPTS 3
 
 #define WAIT_CFG_UPDATE(handle, expected) do { \
     OperationStatus status = {}; \
@@ -41,7 +43,8 @@ typedef struct {
 } bq27220_data_t;
 
 
-static uint16_t bq27220_read_word(bq27220_handle_t bq_handle, uint8_t address)
+// Reads a register word and reports bus errors separately from the value.
+static esp_err_t bq27220_read_word_checked(bq27220_handle_t bq_handle, uint8_t address, uint16_t *value)
 {
     bq27220_data_t *bq_data = (bq27220_data_t *)bq_handle;
     uint8_t data[2] = {0};
@@ -51,9 +54,19 @@ static uint16_t bq27220_read_word(bq27220_handle_t bq_handle, uint8_t address)
                     );
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Read register 0x%02x failed: %s", address, esp_err_to_name(ret));
+        return ret;
+    }
+    *value = (uint16_t)data[0] | ((uint16_t)data[1] << 8);
+    return ESP_OK;
+}
+
+static uint16_t bq27220_read_word(bq27220_handle_t bq_handle, uint8_t address)
+{
+    uint16_t value = 0;
+    if (bq27220_read_word_checked(bq_handle, address, &value) != ESP_OK) {
         return BQ27220_ERROR;
     }
-    return (uint16_t)data[0] | ((uint16_t)data[1] << 8);
+    return value;
 }
 
 static bool bq27220_control(bq27220_handle_t bq_handle, uint16_t control)
@@ -112,6 +125,9 @@ static bool bq27220_set_parameter_u16(bq27220_handle_t bq_handle, uint16_t addre
     buffer[3] = value & 0xFF;
     ret = bq27220_write_bytes(bq_handle, CommandSelectSubclass, buffer, 4);
     delay_ms(10);
+    if (!ret) {
+        return false;
+    }
 
     uint8_t checksum = bq27220_get_checksum(buffer, 4);
     buffer[0] = checksum;
@@ -122,25 +138,58 @@ static bool bq27220_set_parameter_u16(bq27220_handle_t bq_handle, uint16_t addre
     return ret;
 }
 
-static uint16_t bq27220_get_parameter_u16(bq27220_handle_t bq_handle, uint16_t address)
+// Writes a data memory parameter, repeating the write when the bus fails.
+static bool bq27220_write_parameter_u16(bq27220_handle_t bq_handle, uint16_t address, uint16_t value)
+{
+    for (uint32_t attempt = 0; attempt < BQ27220_IO_ATTEMPTS; ++attempt) {
+        if (bq27220_set_parameter_u16(bq_handle, address, value)) {
+            return true;
+        }
+    }
+    ESP_LOGE(TAG, "Write parameter 0x%04x failed", address);
+    return false;
+}
+
+static bool bq27220_get_parameter_u16(bq27220_handle_t bq_handle, uint16_t address, uint16_t *value)
 {
     bq27220_data_t *bq_data = (bq27220_data_t *)bq_handle;
     uint8_t buffer[4];
 
     buffer[0] = address & 0xFF;
     buffer[1] = (address >> 8) & 0xFF;
-    bq27220_write_bytes(bq_handle, CommandSelectSubclass, buffer, 2);
+    bool selected = bq27220_write_bytes(bq_handle, CommandSelectSubclass, buffer, 2);
     delay_ms(10);
+    if (!selected) {
+        return false;
+    }
 
     uint8_t mac_register = CommandMACData;
     if (i2c_master_transmit_receive(
             bq_data->i2c_device_handle, &mac_register, sizeof(mac_register), buffer, 2,
             BQ27220_I2C_TIMEOUT
         ) != ESP_OK) {
-        return BQ27220_ERROR;
+        return false;
     }
     delay_ms(10);
-    return ((uint16_t)buffer[0] << 8) | buffer[1];
+    *value = ((uint16_t)buffer[0] << 8) | buffer[1];
+    return true;
+}
+
+// Reads the stored profile fields used to decide whether an update is needed.
+static bool bq27220_read_profile_key(
+    bq27220_handle_t bq_handle, uint16_t *design_cap, uint16_t *emf, uint16_t *t0, uint16_t *dod20
+)
+{
+    for (uint32_t attempt = 0; attempt < BQ27220_IO_ATTEMPTS; ++attempt) {
+        if (bq27220_read_word_checked(bq_handle, CommandDesignCapacity, design_cap) == ESP_OK &&
+                bq27220_get_parameter_u16(bq_handle, AddressEMF, emf) &&
+                bq27220_get_parameter_u16(bq_handle, AddressT0, t0) &&
+                bq27220_get_parameter_u16(bq_handle, AddressStartDOD20, dod20)) {
+            return true;
+        }
+        delay_ms(20);
+    }
+    return false;
 }
 
 static bool bq27220_seal(bq27220_handle_t bq_handle)
@@ -208,10 +257,14 @@ bq27220_handle_t bq27220_init(const bq27220_config_t *config)
 
     ESP_GOTO_ON_FALSE(bq27220_unseal(handle), 0, err, TAG, "Failed to unseal");
 
-    uint16_t design_cap = bq27220_get_design_capacity(handle);
-    uint16_t EMF = bq27220_get_parameter_u16(handle, AddressEMF);
-    uint16_t t0 = bq27220_get_parameter_u16(handle, AddressT0);
-    uint16_t dod20 = bq27220_get_parameter_u16(handle, AddressStartDOD20);
+    uint16_t design_cap = 0;
+    uint16_t EMF = 0;
+    uint16_t t0 = 0;
+    uint16_t dod20 = 0;
+    if (!bq27220_read_profile_key(handle, &design_cap, &EMF, &t0, &dod20)) {
+        ESP_LOGE(TAG, "Failed to read battery profile, keep the stored profile");
+        return handle;
+    }
     ESP_LOGI(TAG, "Design Capacity: %d, EMF: %d, T0: %d, DOD20: %d", design_cap, EMF, t0, dod20);
     ParamCEDV *cedv = config->cedv;
     if (cedv->design_cap == design_cap && cedv->EMF == EMF && cedv->T0 == t0 && cedv->DOD20 == dod20) {
@@ -224,36 +277,49 @@ bq27220_handle_t bq27220_init(const bq27220_config_t *config)
     WAIT_CFG_UPDATE(handle, true);
     ESP_GOTO_ON_FALSE(ret == true, 0, err, TAG, "Battery profile update failed");
 
-    bq27220_set_parameter_u16(handle, AddressGaugingConfig, cedv->cedv_conf.gauge_conf_raw);
-    bq27220_set_parameter_u16(handle, AddressFullChargeCapacity, cedv->full_charge_cap);
-    bq27220_set_parameter_u16(handle, AddressDesignCapacity, cedv->design_cap);
-    bq27220_set_parameter_u16(handle, AddressNearFull, cedv->near_full);
-    bq27220_set_parameter_u16(handle, AddressSelfDischargeRate, cedv->self_discharge_rate);
-    bq27220_set_parameter_u16(handle, AddressReserveCapacity, cedv->reserve_cap);
-    bq27220_set_parameter_u16(handle, AddressEMF, cedv->EMF);
-    bq27220_set_parameter_u16(handle, AddressC0, cedv->C0);
-    bq27220_set_parameter_u16(handle, AddressR0, cedv->R0);
-    bq27220_set_parameter_u16(handle, AddressT0, cedv->T0);
-    bq27220_set_parameter_u16(handle, AddressR1, cedv->R1);
-    bq27220_set_parameter_u16(handle, AddressTC, (cedv->TC) << 8 | cedv->C1);
-    bq27220_set_parameter_u16(handle, AddressStartDOD0, cedv->DOD0);
-    bq27220_set_parameter_u16(handle, AddressStartDOD10, cedv->DOD10);
-    bq27220_set_parameter_u16(handle, AddressStartDOD20, cedv->DOD20);
-    bq27220_set_parameter_u16(handle, AddressStartDOD30, cedv->DOD30);
-    bq27220_set_parameter_u16(handle, AddressStartDOD40, cedv->DOD40);
-    bq27220_set_parameter_u16(handle, AddressStartDOD50, cedv->DOD50);
-    bq27220_set_parameter_u16(handle, AddressStartDOD60, cedv->DOD60);
-    bq27220_set_parameter_u16(handle, AddressStartDOD70, cedv->DOD70);
-    bq27220_set_parameter_u16(handle, AddressStartDOD80, cedv->DOD80);
-    bq27220_set_parameter_u16(handle, AddressStartDOD90, cedv->DOD90);
-    bq27220_set_parameter_u16(handle, AddressStartDOD100, cedv->DOD100);
-    bq27220_set_parameter_u16(handle, AddressEDV0, cedv->EDV0);
-    bq27220_set_parameter_u16(handle, AddressEDV1, cedv->EDV1);
-    bq27220_set_parameter_u16(handle, AddressEDV2, cedv->EDV2);
+    const struct {
+        uint16_t address;
+        uint16_t value;
+    } profile[] = {
+        {AddressGaugingConfig, cedv->cedv_conf.gauge_conf_raw},
+        {AddressFullChargeCapacity, cedv->full_charge_cap},
+        {AddressDesignCapacity, cedv->design_cap},
+        {AddressNearFull, cedv->near_full},
+        {AddressSelfDischargeRate, cedv->self_discharge_rate},
+        {AddressReserveCapacity, cedv->reserve_cap},
+        {AddressEMF, cedv->EMF},
+        {AddressC0, cedv->C0},
+        {AddressR0, cedv->R0},
+        {AddressT0, cedv->T0},
+        {AddressR1, cedv->R1},
+        {AddressTC, (uint16_t)((cedv->TC) << 8 | cedv->C1)},
+        {AddressStartDOD0, cedv->DOD0},
+        {AddressStartDOD10, cedv->DOD10},
+        {AddressStartDOD20, cedv->DOD20},
+        {AddressStartDOD30, cedv->DOD30},
+        {AddressStartDOD40, cedv->DOD40},
+        {AddressStartDOD50, cedv->DOD50},
+        {AddressStartDOD60, cedv->DOD60},
+        {AddressStartDOD70, cedv->DOD70},
+        {AddressStartDOD80, cedv->DOD80},
+        {AddressStartDOD90, cedv->DOD90},
+        {AddressStartDOD100, cedv->DOD100},
+        {AddressEDV0, cedv->EDV0},
+        {AddressEDV1, cedv->EDV1},
+        {AddressEDV2, cedv->EDV2},
+    };
+    bool profile_written = true;
+    for (size_t i = 0; i < sizeof(profile) / sizeof(profile[0]); ++i) {
+        if (!bq27220_write_parameter_u16(handle, profile[i].address, profile[i].value)) {
+            profile_written = false;
+            break;
+        }
+    }
     bq27220_control(handle, Control_EXIT_CFG_UPDATE_REINIT);
     delay_ms(10);
     WAIT_CFG_UPDATE(handle, false);
     ESP_GOTO_ON_FALSE(ret == true, 0, err, TAG, "Battery profile update failed");
+    ESP_GOTO_ON_FALSE(profile_written, 0, err, TAG, "Battery profile update incomplete");
     delay_ms(10);
     design_cap = bq27220_get_design_capacity(handle);
     if (cedv->design_cap == design_cap) {
@@ -301,24 +367,41 @@ int16_t bq27220_get_avgcurrent(bq27220_handle_t bq_handle)
 
 uint8_t bq27220_get_battery_status(bq27220_handle_t bq_handle, BatteryStatus *battery_status)
 {
-    uint16_t data = bq27220_read_word(bq_handle, CommandBatteryStatus);
-    if (data == BQ27220_ERROR) {
+    uint16_t data = 0;
+    if (bq27220_read_word_checked(bq_handle, CommandBatteryStatus, &data) != ESP_OK) {
         return BQ27220_ERROR;
-    } else {
-        *(uint16_t *)battery_status = data;
-        return BQ27220_SUCCESS;
     }
+    *(uint16_t *)battery_status = data;
+    return BQ27220_SUCCESS;
+}
+
+bool bq27220_read_measurement(bq27220_handle_t bq_handle, bq27220_measurement_t *measurement)
+{
+    uint16_t status = 0;
+    uint16_t state_of_charge = 0;
+    uint16_t voltage = 0;
+    uint16_t current = 0;
+    if (bq27220_read_word_checked(bq_handle, CommandBatteryStatus, &status) != ESP_OK ||
+            bq27220_read_word_checked(bq_handle, CommandStateOfCharge, &state_of_charge) != ESP_OK ||
+            bq27220_read_word_checked(bq_handle, CommandVoltage, &voltage) != ESP_OK ||
+            bq27220_read_word_checked(bq_handle, CommandCurrent, &current) != ESP_OK) {
+        return false;
+    }
+    measurement->status.full = status;
+    measurement->state_of_charge = state_of_charge;
+    measurement->voltage_mv = voltage;
+    measurement->current_ma = (int16_t)current;
+    return true;
 }
 
 uint8_t bq27220_get_operation_status(bq27220_handle_t bq_handle, OperationStatus *operation_status)
 {
-    uint16_t data = bq27220_read_word(bq_handle, CommandOperationStatus);
-    if (data == BQ27220_ERROR) {
+    uint16_t data = 0;
+    if (bq27220_read_word_checked(bq_handle, CommandOperationStatus, &data) != ESP_OK) {
         return BQ27220_ERROR;
-    } else {
-        *(uint16_t *)operation_status = data;
-        return BQ27220_SUCCESS;
     }
+    *(uint16_t *)operation_status = data;
+    return BQ27220_SUCCESS;
 }
 
 uint16_t bq27220_get_fw_version(bq27220_handle_t bq_handle)

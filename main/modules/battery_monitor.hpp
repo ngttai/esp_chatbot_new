@@ -44,6 +44,7 @@ private:
     bq27220_handle_t gauge_ = nullptr;
     TimerHandle_t timer_ = nullptr;
     bool i2c_bus_referenced_ = false;
+    uint8_t failed_samples_ = 0;
     std::atomic_bool valid_{false};
     std::atomic_bool charging_{false};
     std::atomic<uint8_t> percentage_{0};
