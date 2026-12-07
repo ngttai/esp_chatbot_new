@@ -25,6 +25,7 @@
 #include "brookesia/service_wifi/hal/type.hpp"
 #include "brookesia/service_wifi/state_machine.hpp"
 #include "brookesia/service_wifi/macro_configs.h"
+#include "brookesia/service_wifi/recovery_scan.hpp"
 
 namespace esp_brookesia::service::wifi {
 
@@ -302,6 +303,12 @@ private:
     bool remove_connected_ap_info_by_ssid(std::string_view ssid);
     bool update_connected_ap_info();
     bool handle_unexpected_disconnected(bool was_connecting);
+    bool has_saved_ap();
+    bool start_scan_window();
+    bool start_recovery_scan();
+    void schedule_recovery_scan();
+    void cancel_recovery_scan_task();
+    void stop_recovery_scan();
 
     bool is_data_loaded_ = false;
     bool auto_connect_disabled_ = false;
@@ -318,6 +325,9 @@ private:
     std::queue<GeneralAction> general_action_ready_queue_;
     lib_utils::TaskSchedulerTaskId general_action_queue_processing_task_ = 0;
     lib_utils::TaskSchedulerTaskId auto_connect_task_ = 0;
+    RecoveryScan recovery_scan_;
+    lib_utils::TaskSchedulerTaskId recovery_scan_task_ = 0;
+    bool scan_window_starting_ = false;
 
     /* Direct synchronization for on_stop -> HAL Deinited handshake.
      * We can't go through publish_event() here because ServiceBase::stop() holds a unique
