@@ -333,6 +333,11 @@ if(BUILD_TESTING)
     add_executable(suspend_coordinator_test "${HOST_SIM_DIR}/tests/suspend_coordinator_test.cpp")
     target_include_directories(suspend_coordinator_test PRIVATE "${PROJECT_ROOT}/main/modules")
     add_test(NAME suspend_coordinator COMMAND suspend_coordinator_test)
+
+    add_executable(wifi_recovery_scan_test "${HOST_SIM_DIR}/tests/wifi_recovery_scan_test.cpp")
+    target_include_directories(wifi_recovery_scan_test PRIVATE
+        "${PROJECT_ROOT}/components/brookesia_service_wifi/include")
+    add_test(NAME wifi_recovery_scan COMMAND wifi_recovery_scan_test)
     add_executable(system_stats_test
         "${HOST_SIM_DIR}/tests/system_stats_test.cpp"
         "${PROJECT_ROOT}/main/modules/system_stats/system_stats_core.cpp")

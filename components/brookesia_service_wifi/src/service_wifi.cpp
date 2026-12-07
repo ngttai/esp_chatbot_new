@@ -264,6 +264,7 @@ void Wifi::on_deinit()
     BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
 
     stop_auto_connect_task();
+    stop_recovery_scan();
     auto_connect_disabled_ = false;
     softap_provision_running_ = false;
     connect_retries_ = 0;
@@ -310,6 +311,7 @@ void Wifi::on_stop()
     BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
 
     stop_auto_connect_task();
+    stop_recovery_scan();
     auto_connect_disabled_ = true;
     softap_provision_running_ = false;
 
@@ -398,7 +400,13 @@ std::expected<void, std::string> Wifi::function_trigger_scan_start()
     // the sole source of the next candidate.
     stop_auto_connect_task();
 
-    if (!station_iface_->start_scan()) {
+    // Keep searching after this scan window when a saved AP should be joined.
+    if (!auto_connect_disabled_ && !softap_provision_running_ &&
+            !is_general_event_ready(GeneralEvent::Connected) && has_saved_ap()) {
+        recovery_scan_.arm();
+    }
+
+    if (!start_scan_window()) {
         return std::unexpected("Failed to start AP scan");
     }
 
@@ -461,6 +469,7 @@ std::expected<void, std::string> Wifi::function_trigger_softap_provision_start()
         return std::unexpected("Wi-Fi SoftAP interface is not available");
     }
 
+    stop_recovery_scan();
     station_iface_->stop_scan();
     stop_auto_connect_task();
     auto_connect_disabled_ = true;
@@ -1068,10 +1077,12 @@ bool Wifi::handle_hal_general_event_policy(GeneralEvent event, bool is_unexpecte
     case GeneralEvent::Stopped:
     case GeneralEvent::Deinited:
         stop_auto_connect_task();
+        stop_recovery_scan();
         connect_retries_ = 0;
         return true;
     case GeneralEvent::Connected:
         stop_auto_connect_task();
+        stop_recovery_scan();
         // A scan-first connection uses a periodic scan task while searching
         // for a visible saved AP. Stop that task from inside the service as
         // soon as the link is established. Calling TriggerScanStop
@@ -1244,6 +1255,9 @@ bool Wifi::configure_hal_interfaces()
             }
 
             publish_scan_state_changed(is_running);
+            if (!is_running && !scan_window_starting_) {
+                schedule_recovery_scan();
+            }
         },
         .on_scan_ap_infos_updated = [this](std::span<const ScanApInfo> ap_infos)
         {
@@ -1667,7 +1681,104 @@ bool Wifi::handle_unexpected_disconnected(bool /* was_connecting */)
     // of blindly trying every stored SSID; handle_scan_ap_infos_policy() will
     // only select another saved AP which is present in the scan result.
     BROOKESIA_LOGI("Reconnect retries exhausted, scanning for visible saved APs");
-    return station_iface_->start_scan();
+    return start_recovery_scan();
+}
+
+bool Wifi::has_saved_ap()
+{
+    return station_iface_->get_target_connect_ap_info().is_valid() ||
+           !station_iface_->get_connected_ap_infos().empty();
+}
+
+bool Wifi::start_scan_window()
+{
+    cancel_recovery_scan_task();
+
+    // Restarting a running scan reports a stop first; that is not the end of the window.
+    scan_window_starting_ = true;
+    const bool started = station_iface_->start_scan();
+    scan_window_starting_ = false;
+    if (!started) {
+        schedule_recovery_scan();
+    }
+
+    return started;
+}
+
+bool Wifi::start_recovery_scan()
+{
+    BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
+
+    recovery_scan_.arm();
+    // Recovery uses its own scan window, whatever the last caller configured.
+    const ScanParams params{
+        .ap_count = RecoveryScan::AP_COUNT,
+        .interval_ms = RecoveryScan::INTERVAL_MS,
+        .timeout_ms = RecoveryScan::TIMEOUT_MS,
+    };
+    BROOKESIA_CHECK_FALSE_RETURN(station_iface_->set_scan_params(params), false, "Failed to set recovery scan params");
+
+    return start_scan_window();
+}
+
+void Wifi::schedule_recovery_scan()
+{
+    BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
+
+    if (!recovery_scan_.is_armed() || (recovery_scan_task_ != 0)) {
+        return;
+    }
+    if (!has_saved_ap()) {
+        stop_recovery_scan();
+        return;
+    }
+    if (!is_auto_connect_allowed()) {
+        BROOKESIA_LOGD("Auto connect is not allowed, skip recovery scan scheduling");
+        return;
+    }
+
+    auto task_scheduler = get_task_scheduler();
+    BROOKESIA_CHECK_NULL_EXIT(task_scheduler, "Invalid task scheduler");
+
+    auto delayed_task = [this]() {
+        BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
+
+        recovery_scan_task_ = 0;
+        if (!recovery_scan_.is_armed() || !is_auto_connect_allowed()) {
+            return;
+        }
+        if (!start_recovery_scan()) {
+            BROOKESIA_LOGW("Failed to start recovery scan, try again later");
+        }
+    };
+    const auto delay_ms = recovery_scan_.next_delay_ms();
+    BROOKESIA_CHECK_FALSE_EXIT(
+        task_scheduler->post_delayed(std::move(delayed_task), delay_ms, &recovery_scan_task_, get_state_task_group()),
+        "Failed to post recovery scan delayed task"
+    );
+
+    BROOKESIA_LOGI("Saved AP not found, scan again in %1% ms", delay_ms);
+}
+
+void Wifi::stop_recovery_scan()
+{
+    BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
+
+    recovery_scan_.disarm();
+    cancel_recovery_scan_task();
+}
+
+void Wifi::cancel_recovery_scan_task()
+{
+    if (recovery_scan_task_ == 0) {
+        return;
+    }
+
+    auto task_scheduler = get_task_scheduler();
+    if (task_scheduler) {
+        task_scheduler->cancel(recovery_scan_task_);
+    }
+    recovery_scan_task_ = 0;
 }
 
 bool Wifi::is_general_action_queue_task_running()
