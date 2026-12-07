@@ -122,6 +122,13 @@ typedef struct {
 
 typedef void *bq27220_handle_t;
 
+typedef struct {
+    BatteryStatus status;
+    uint16_t state_of_charge;  // Percent
+    uint16_t voltage_mv;
+    int16_t current_ma;
+} bq27220_measurement_t;
+
 /** Initialize Driver
  * @return true on success, false otherwise
  */
@@ -145,6 +152,11 @@ uint16_t bq27220_get_cycle_count(bq27220_handle_t bq_handle);
 
 /** Get battery status */
 uint8_t bq27220_get_battery_status(bq27220_handle_t handle, BatteryStatus *battery_status);
+
+/** Read status, state of charge, voltage and current in one pass
+ * @return true only if every register was read
+ */
+bool bq27220_read_measurement(bq27220_handle_t handle, bq27220_measurement_t *measurement);
 
 /** Get operation status */
 uint8_t bq27220_get_operation_status(bq27220_handle_t handle, OperationStatus *operation_status);

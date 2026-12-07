@@ -338,6 +338,13 @@ if(BUILD_TESTING)
         "${PROJECT_ROOT}/main/modules/system_stats/system_stats_core.cpp")
     target_include_directories(system_stats_test PRIVATE "${PROJECT_ROOT}/main")
     add_test(NAME system_stats COMMAND system_stats_test)
+    add_executable(bq27220_driver_test
+        "${HOST_SIM_DIR}/tests/bq27220_driver_test.cpp"
+        "${PROJECT_ROOT}/components/bq27220/bq27220.c")
+    target_include_directories(bq27220_driver_test PRIVATE
+        "${HOST_SIM_DIR}/tests/bq27220_stubs"
+        "${PROJECT_ROOT}/components/bq27220")
+    add_test(NAME bq27220_driver COMMAND bq27220_driver_test)
     add_executable(power_suspend_service_test
         "${HOST_SIM_DIR}/tests/power_suspend_service_test.cpp"
         "${PROJECT_ROOT}/main/modules/power_manager.cpp")
