@@ -27,6 +27,9 @@ namespace {
 
 constexpr bool HARDWARE_SLEEP_ENABLED = true;
 constexpr int UPDATE_PERIOD_MS = 50;
+// Delay before a recovery resume is repeated; doubles up to the maximum
+constexpr uint32_t RECOVERY_RETRY_MIN_MS = 1000;
+constexpr uint32_t RECOVERY_RETRY_MAX_MS = 30000;
 
 const char *suspend_phase_name(SuspendCoordinator::Phase phase)
 {
@@ -228,6 +231,31 @@ void PowerManager::update_suspend(const PowerManagerInput &input)
         policy_.recover_active(input.now_ms, input.activity_revision);
     }
     dispatch_suspend_command(command);
+    schedule_recovery_retry(input);
+}
+
+// Repeats the resume request while recovery is pending, at once on user activity.
+void PowerManager::schedule_recovery_retry(const PowerManagerInput &input)
+{
+    const auto snapshot = suspend_.snapshot();
+    if (snapshot.phase != SuspendCoordinator::Phase::Recovery) {
+        if (snapshot.phase != SuspendCoordinator::Phase::Resuming) recovery_delay_ms_ = 0;
+        recovery_session_ = 0;
+        return;
+    }
+    if (recovery_session_ != snapshot.session) {
+        recovery_session_ = snapshot.session;
+        recovery_since_ms_ = input.now_ms;
+        recovery_activity_revision_ = input.activity_revision;
+        recovery_delay_ms_ = recovery_delay_ms_ == 0 ? RECOVERY_RETRY_MIN_MS :
+                             std::min(recovery_delay_ms_ * 2, RECOVERY_RETRY_MAX_MS);
+        return;
+    }
+    const bool activity = input.activity_revision != recovery_activity_revision_;
+    if (activity || static_cast<uint32_t>(input.now_ms - recovery_since_ms_) >= recovery_delay_ms_) {
+        recovery_activity_revision_ = input.activity_revision;
+        retry_resume_session_ = snapshot.session;
+    }
 }
 
 void PowerManager::dispatch_suspend_command(SuspendCoordinator::Command command)

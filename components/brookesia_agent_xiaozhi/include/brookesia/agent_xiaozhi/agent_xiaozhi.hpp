@@ -258,6 +258,8 @@ private:
     mcp_utils::ToolRegistry mcp_tool_registry_;
 
     void *image_explain_handle_ = nullptr;
+    // MCP engine used by the running chat session
+    void *mcp_engine_ = nullptr;
 };
 
 BROOKESIA_DESCRIBE_STRUCT(XiaoZhi::ChatInfo, (), (has_mqtt_config, has_websocket_config));

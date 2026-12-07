@@ -13,8 +13,9 @@ bool DisplaySource::try_set_render_paused(bool paused)
     if (timer) {
         if (paused) {
             lv_timer_pause(timer);
-        } else if (lv_timer_get_paused(timer)) {
-            // Invalidate all layers; do not pause the worker that reads touch input.
+        } else {
+            // Always redraw every layer; an earlier invalidation may have resumed the timer already.
+            // Do not pause the worker that reads touch input.
             for (auto *layer : {lv_display_get_screen_active(disp), lv_display_get_layer_bottom(disp),
                                lv_display_get_layer_top(disp), lv_display_get_layer_sys(disp)}) {
                 if (layer) lv_obj_invalidate(layer);

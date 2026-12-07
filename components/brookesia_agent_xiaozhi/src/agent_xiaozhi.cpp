@@ -564,6 +564,7 @@ bool XiaoZhi::on_startup()
 
     is_xiaozhi_started_ = true;
 
+    mcp_engine_ = mcp_engine;
     destroy_mcp_engine_guard.release();
 
     return true;
@@ -611,6 +612,12 @@ void XiaoZhi::on_shutdown()
             BROOKESIA_LOGE("Failed to deinit xiaozhi");
         });
         is_xiaozhi_initialized_ = false;
+    }
+    if (mcp_engine_) {
+        BROOKESIA_CHECK_ESP_ERR_EXECUTE(esp_mcp_destroy(static_cast<esp_mcp_t *>(mcp_engine_)), {}, {
+            BROOKESIA_LOGE("Failed to destroy MCP engine");
+        });
+        mcp_engine_ = nullptr;
     }
     if (image_explain_handle_) {
         BROOKESIA_CHECK_ESP_ERR_EXECUTE(esp_xiaozhi_camera_destroy(
