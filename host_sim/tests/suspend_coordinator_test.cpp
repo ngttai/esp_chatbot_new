@@ -70,6 +70,12 @@ int main()
     for (uint8_t id = 1; id <= 3; ++id) CHECK(c.report(recovery, id, C::Report::Resumed));
     CHECK(c.poll(10100, false) == C::Command::Resumed && c.snapshot().phase == C::Phase::Idle);
 
+    // Acknowledgements that arrived before a late poll still complete the resume.
+    CHECK(c.begin(10200));
+    CHECK(c.poll(12200, false) == C::Command::Cancel);
+    for (uint8_t id = 1; id <= 3; ++id) CHECK(c.report(c.snapshot().session, id, C::Report::Resumed));
+    CHECK(c.poll(14500, true) == C::Command::Resumed && c.snapshot().phase == C::Phase::Idle);
+
     // Activity takes priority over all-ready, so no Commit is sent.
     CHECK(c.begin(11000));
     for (uint8_t id = 1; id <= 3; ++id) CHECK(c.report(c.snapshot().session, id, C::Report::Ready));

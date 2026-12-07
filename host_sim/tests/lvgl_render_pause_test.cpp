@@ -29,8 +29,14 @@ int main()
     const uint32_t id = outputs.front().id;
     CHECK(display.set_active_source(source.output_name(), gui::lvgl::DISPLAY_SOURCE_NAME));
     CHECK(!display.send_panel_command(id, service::Display::PanelCommand::SleepIn));
-    std::atomic_uint frames{0}, timers{0}, presses{0};
-    auto connection = display.connect_frame_completed([&](auto, const auto &, const auto &) { ++frames; });
+    std::atomic_uint frames{0}, timers{0}, presses{0}, covered_rows{0};
+    auto connection = display.connect_frame_completed([&](auto, const auto &, const auto &frame) {
+        ++frames;
+        // Count contiguous full-width bands from the top, as a full redraw produces.
+        const uint32_t rows = covered_rows.load();
+        if (frame.x == 0 && frame.width == 32 && frame.y <= rows && frame.y + frame.height > rows)
+            covered_rows = frame.y + frame.height;
+    });
     gui::lvgl::lock_thread();
     lv_timer_t *control = lv_timer_create([](lv_timer_t *timer) {
         ++*static_cast<std::atomic_uint *>(lv_timer_get_user_data(timer));
@@ -58,6 +64,16 @@ int main()
     CHECK(frames == before_frames);
     CHECK(await([&] { return source.try_set_render_paused(false); }));
     CHECK(await([&] { return frames > before_frames; }));
+    // An invalidation pending at resume must not skip the full redraw.
+    CHECK(await([&] { return source.try_set_render_paused(true); }));
+    gui::lvgl::lock_thread();
+    const lv_area_t corner = {0, 0, 3, 3};
+    lv_obj_invalidate_area(screen, &corner);
+    CHECK(!lv_timer_get_paused(lv_display_get_refr_timer(source.display())));
+    covered_rows = 0;
+    CHECK(source.try_set_render_paused(false));
+    gui::lvgl::unlock_thread();
+    CHECK(await([&] { return covered_rows >= 32; }));
     gui::lvgl::lock_thread(); lv_timer_delete(control); gui::lvgl::unlock_thread();
     connection.disconnect();
     source.stop(); binding = {}; manager.deinit();

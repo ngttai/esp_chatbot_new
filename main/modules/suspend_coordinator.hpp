@@ -106,15 +106,15 @@ public:
             break;
         case Phase::Resuming:
             state_.resume_to_active |= wake;
-            if (elapsed(now) >= resume_ms_) {
-                state_.phase = Phase::Recovery;
-                state_.reason = Reason::ResumeTimeout;
-                return Command::Recovery;
-            }
             if (state_.resumed == state_.expected) {
                 state_.phase = state_.resume_to_active ? Phase::Idle : Phase::Backoff;
                 since_ms_ = now;
                 return Command::Resumed;
+            }
+            if (elapsed(now) >= resume_ms_) {
+                state_.phase = Phase::Recovery;
+                state_.reason = Reason::ResumeTimeout;
+                return Command::Recovery;
             }
             break;
         case Phase::Backoff:

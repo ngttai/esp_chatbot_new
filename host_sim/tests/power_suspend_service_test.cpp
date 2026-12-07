@@ -123,6 +123,33 @@ int main()
     CHECK(last_session != recovery && pwr->host_backlight_pwm() == 100);
     CHECK(!pwr->report_suspend_status(recovery, 1, C::Report::Resumed));
 
+    // Recovery repeats the resume on its own until the participants answer.
+    mode = Mode::HoldResume;
+    pwr->set_ui_conditions(4, false, true);
+    CHECK(await([&] { return pwr->state() == PowerPolicyState::HardwareSleep; }));
+    pwr->set_ui_conditions(5, true, true);
+    CHECK(await([&] { return pwr->suspend_status().phase == C::Phase::Recovery; }));
+    const auto stuck = pwr->suspend_status().session;
+    const auto resumes_before = resumes.load();
+    CHECK(await([&] { return pwr->suspend_status().phase == C::Phase::Recovery &&
+                            pwr->suspend_status().session != stuck; }, 4000ms));
+    CHECK(resumes > resumes_before && pwr->host_backlight_pwm() == 0);
+    mode = Mode::Auto;
+    CHECK(await([&] { return pwr->state() == PowerPolicyState::Active; }, 6000ms));
+    CHECK(pwr->host_backlight_pwm() == 100);
+
+    // User activity during recovery repeats the resume without waiting.
+    mode = Mode::HoldResume;
+    pwr->set_ui_conditions(5, false, true);
+    CHECK(await([&] { return pwr->state() == PowerPolicyState::HardwareSleep; }));
+    pwr->set_ui_conditions(6, true, true);
+    CHECK(await([&] { return pwr->suspend_status().phase == C::Phase::Recovery; }));
+    mode = Mode::Auto;
+    pwr->set_ui_conditions(7, true, true);
+    CHECK(await([&] { return pwr->state() == PowerPolicyState::Active; }, 600ms));
+    CHECK(pwr->host_backlight_pwm() == 100);
+    pwr->set_ui_conditions(4, true, true);
+
     fail_on_commit = true;
     pwr->set_ui_conditions(4, false, true);
     CHECK(await([&] { return pwr->suspend_status().reason == C::Reason::ActuatorError &&
