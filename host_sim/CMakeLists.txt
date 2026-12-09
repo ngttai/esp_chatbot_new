@@ -338,6 +338,9 @@ if(BUILD_TESTING)
     target_include_directories(wifi_recovery_scan_test PRIVATE
         "${PROJECT_ROOT}/components/brookesia_service_wifi/include")
     add_test(NAME wifi_recovery_scan COMMAND wifi_recovery_scan_test)
+    add_executable(sd_logger_core_test "${HOST_SIM_DIR}/tests/sd_logger_core_test.cpp")
+    target_include_directories(sd_logger_core_test PRIVATE "${PROJECT_ROOT}/main/modules")
+    add_test(NAME sd_logger_core COMMAND sd_logger_core_test)
     add_executable(system_stats_test
         "${HOST_SIM_DIR}/tests/system_stats_test.cpp"
         "${PROJECT_ROOT}/main/modules/system_stats/system_stats_core.cpp")

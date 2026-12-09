@@ -24,12 +24,18 @@
 #include "modules/developer_mode.hpp"
 #include "modules/display/display.hpp"
 #include "modules/power_manager.hpp"
+#if defined(CONFIG_EXAMPLE_SD_LOGGER)
+#include "modules/sd_logger/sd_logger.hpp"
+#endif
 #include "esp_heap_caps.h"
 
 using namespace esp_brookesia;
 
 extern "C" void app_main(void)
 {
+#if defined(CONFIG_EXAMPLE_SD_LOGGER)
+    sd_logger::install();
+#endif
     BROOKESIA_LOGI("\n\n=== Agent Chatbot Example ===\n");
 
     // Set log level to warning for some components to reduce log output
@@ -103,6 +109,11 @@ extern "C" void app_main(void)
             DeveloperMode::start();
             return;
         }
+
+#if defined(CONFIG_EXAMPLE_SD_LOGGER)
+        /* The SD card belongs to the USB host in Developer Mode, so logging starts only here. */
+        sd_logger::start();
+#endif
 
         GeneralServices::get_instance().init_audio();
         GeneralServices::get_instance().start_bt_speaker();

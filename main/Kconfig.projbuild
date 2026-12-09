@@ -171,4 +171,13 @@ menu "Example Configuration"
             keep using the memory profiler. Diagnostic only; leave off for
             production images.
 
+    config EXAMPLE_SD_LOGGER
+        bool "Save log output to the SD card"
+        default y
+        help
+            Copy the log output to /sdcard/logs, one file per boot, so a run
+            without USB attached can be inspected later. Files rotate at 2 MB
+            and the directory is capped at 32 MB. Nothing is written in
+            Developer Mode.
+
 endmenu
