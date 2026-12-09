@@ -69,7 +69,13 @@ int main()
     gui::lvgl::lock_thread();
     const lv_area_t corner = {0, 0, 3, 3};
     lv_obj_invalidate_area(screen, &corner);
-    CHECK(!lv_timer_get_paused(lv_display_get_refr_timer(source.display())));
+    // An invalidation while paused must not restart refresh.
+    CHECK(lv_timer_get_paused(lv_display_get_refr_timer(source.display())));
+    const auto paused_frames = frames.load();
+    gui::lvgl::unlock_thread();
+    std::this_thread::sleep_for(60ms);
+    CHECK(frames == paused_frames);
+    gui::lvgl::lock_thread();
     covered_rows = 0;
     CHECK(source.try_set_render_paused(false));
     gui::lvgl::unlock_thread();
