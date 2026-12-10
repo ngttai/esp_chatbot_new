@@ -177,14 +177,16 @@ static bool bq27220_get_parameter_u16(bq27220_handle_t bq_handle, uint16_t addre
 
 // Reads the stored profile fields used to decide whether an update is needed.
 static bool bq27220_read_profile_key(
-    bq27220_handle_t bq_handle, uint16_t *design_cap, uint16_t *emf, uint16_t *t0, uint16_t *dod20
+    bq27220_handle_t bq_handle, uint16_t *design_cap, uint16_t *emf, uint16_t *t0, uint16_t *dod20,
+    uint16_t *dod50
 )
 {
     for (uint32_t attempt = 0; attempt < BQ27220_IO_ATTEMPTS; ++attempt) {
         if (bq27220_read_word_checked(bq_handle, CommandDesignCapacity, design_cap) == ESP_OK &&
                 bq27220_get_parameter_u16(bq_handle, AddressEMF, emf) &&
                 bq27220_get_parameter_u16(bq_handle, AddressT0, t0) &&
-                bq27220_get_parameter_u16(bq_handle, AddressStartDOD20, dod20)) {
+                bq27220_get_parameter_u16(bq_handle, AddressStartDOD20, dod20) &&
+                bq27220_get_parameter_u16(bq_handle, AddressStartDOD50, dod50)) {
             return true;
         }
         delay_ms(20);
@@ -261,13 +263,15 @@ bq27220_handle_t bq27220_init(const bq27220_config_t *config)
     uint16_t EMF = 0;
     uint16_t t0 = 0;
     uint16_t dod20 = 0;
-    if (!bq27220_read_profile_key(handle, &design_cap, &EMF, &t0, &dod20)) {
+    uint16_t dod50 = 0;
+    if (!bq27220_read_profile_key(handle, &design_cap, &EMF, &t0, &dod20, &dod50)) {
         ESP_LOGE(TAG, "Failed to read battery profile, keep the stored profile");
         return handle;
     }
-    ESP_LOGI(TAG, "Design Capacity: %d, EMF: %d, T0: %d, DOD20: %d", design_cap, EMF, t0, dod20);
+    ESP_LOGI(TAG, "Design Capacity: %d, EMF: %d, T0: %d, DOD20: %d, DOD50: %d", design_cap, EMF, t0, dod20, dod50);
     ParamCEDV *cedv = config->cedv;
-    if (cedv->design_cap == design_cap && cedv->EMF == EMF && cedv->T0 == t0 && cedv->DOD20 == dod20) {
+    if (cedv->design_cap == design_cap && cedv->EMF == EMF && cedv->T0 == t0 && cedv->DOD20 == dod20 &&
+            cedv->DOD50 == dod50) {
         ESP_LOGI(TAG, "Skip battery profile update");
         return handle;
     }
