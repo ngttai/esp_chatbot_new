@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "modules/sd_card/sd_card.hpp"
+
 namespace music {
 namespace {
 
@@ -195,6 +197,7 @@ bool Service::pick_next_locked(size_t &index) const
 
 void Service::run()
 {
+    (void)sd_card::recover();
     if (!scan_phase()) return;
 
     std::unique_lock<std::mutex> lock(mutex_);
