@@ -21,3 +21,11 @@ City mode is also accepted. Replace `location` with:
 `coordinates` is preferred because it is unambiguous and does not require a
 separate geocoding request. City mode is resolved once through the OpenWeather
 Geocoding API; the resulting coordinates are then stored in NVS.
+
+# Radio stations
+
+Copy `radio-stations.json` to `/radio/stations.json` in the SD card root. The
+Radio app reads it each time the screen opens, so the list can be edited
+without rebuilding. Each entry needs a `name` and an `http://` or `https://`
+`url` (MP3, AAC or HLS audio). Up to 100 stations and 64 KB are read; names are
+shown without diacritics.

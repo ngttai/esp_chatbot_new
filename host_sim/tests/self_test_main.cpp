@@ -38,6 +38,8 @@
 extern "C" {
 #include "apps/game_2048/game_2048.h"
 #include "apps/music/music_ui.h"
+#include "apps/radio/radio_ui.h"
+#include "modules/radio/radio_playback.h"
 #include "modules/music/music_data.h"
 #include "modules/music/music_playback.h"
 #include "modules/music/music_spectrum.h"
@@ -166,7 +168,7 @@ int test_ui_observability(InputInjector &input)
         const char *name;
         speaker_ui_screen_t expected;
     };
-    static constexpr std::array<ScreenCase, 17> screen_cases{{
+    static constexpr std::array<ScreenCase, 18> screen_cases{{
         {"idle", SPEAKER_UI_SCREEN_HOME},
         {"launcher", SPEAKER_UI_SCREEN_LAUNCHER},
         {"timer", SPEAKER_UI_SCREEN_CLOCK},
@@ -184,6 +186,7 @@ int test_ui_observability(InputInjector &input)
         {"quick", SPEAKER_UI_SCREEN_QUICK},
         {"2048", SPEAKER_UI_SCREEN_GAME},
         {"music", SPEAKER_UI_SCREEN_MUSIC},
+        {"radio", SPEAKER_UI_SCREEN_RADIO},
     }};
 
     const uint32_t initial_revision = activity_revision();
@@ -1074,6 +1077,111 @@ int test_music_ui(InputInjector &input)
 
     if (music_spectrum_is_enabled()) return 193;
     std::puts("Music controls, playlist and Home gesture passed");
+    return 0;
+}
+
+int test_radio_ui(InputInjector &input)
+{
+    auto status = []() { return with_ui_lock([]() { return radio_playback_status(); }); };
+    auto selected = []() { return with_ui_lock([]() { return radio_playback_selected(); }); };
+    auto name_text = []() { return with_ui_lock([]() { return std::string(radio_ui_get_name_text()); }); };
+    auto status_text = []() { return with_ui_lock([]() { return std::string(radio_ui_get_status_text()); }); };
+    auto hint_visible = []() { return with_ui_lock([]() { return radio_ui_is_empty_hint_visible(); }); };
+    auto wait_for = [&](const std::function<bool()> &condition) {
+        for (int i = 0; i < 200; i++) {
+            input.pump(5);
+            if (condition()) return true;
+        }
+        return false;
+    };
+
+    if (!show("radio") || !active("radio") || active_screen() != SPEAKER_UI_SCREEN_RADIO) {
+        std::fprintf(stderr, "Radio screen could not be opened\n");
+        return 200;
+    }
+    // The stub Wi-Fi reports its state during startup; the radio is told afterwards.
+    input.pump(20);
+    with_ui_lock([]() { radio_playback_set_network(true); return 0; });
+    if (!wait_for([&]() { return name_text() == "Morning News"; }) || status_text() != "Stopped") {
+        std::fprintf(stderr, "Radio did not show the first station: '%s' / '%s'\n",
+                     name_text().c_str(), status_text().c_str());
+        return 201;
+    }
+    if (status() != RADIO_STOPPED) return 202;
+
+    if (!input_ok(input.click(180, 245), input)) return 1;
+    if (!wait_for([&]() { return status() == RADIO_PLAYING && status_text() == "Playing"; })) {
+        std::fprintf(stderr, "Radio Play button did not start the station: '%s'\n", status_text().c_str());
+        return 203;
+    }
+    if (!input_ok(input.click(250, 245), input)) return 1;
+    if (!wait_for([&]() { return selected() == 1 && status() == RADIO_PLAYING; }) ||
+            name_text() != "Vinh Long FM90.2") {
+        std::fprintf(stderr, "Radio Next button did not switch stations: '%s'\n", name_text().c_str());
+        return 204;
+    }
+    if (!input_ok(input.click(110, 245), input)) return 1;
+    if (!wait_for([&]() { return selected() == 0 && status() == RADIO_PLAYING; })) return 205;
+
+    if (!input_ok(input.click(180, 304), input)) return 1;
+    input.pump(20);
+    if (!active("radio-list")) {
+        std::fprintf(stderr, "Radio Stations button did not open the list\n");
+        return 206;
+    }
+    if (!input_ok(input.click(180, 138), input)) return 1;
+    if (!wait_for([&]() { return !active("radio-list") && selected() == 1 && status() == RADIO_PLAYING; })) {
+        std::fprintf(stderr, "Radio list selection did not play the station\n");
+        return 207;
+    }
+
+    // Quick Settings covers Radio without stopping it; leaving the screen stops it.
+    if (!show("quick")) return 208;
+    input.pump(20);
+    if (status() != RADIO_PLAYING) return 209;
+    if (!show("radio")) return 210;
+    if (!show("launcher") || !wait_for([&]() { return status() == RADIO_STOPPED; })) {
+        std::fprintf(stderr, "Leaving Radio did not stop playback\n");
+        return 211;
+    }
+    if (!show("radio")) return 212;
+    input.pump(20);
+    if (status() != RADIO_STOPPED || selected() != 1) {
+        std::fprintf(stderr, "Radio started by itself or lost its station on return\n");
+        return 213;
+    }
+
+    // Without a station file the screen shows the hint and Retry reads the card again.
+    const std::string file = std::getenv("ESP_CHATBOT_RADIO_FILE");
+    const std::string hidden = file + ".away";
+    if (std::rename(file.c_str(), hidden.c_str()) != 0) return 214;
+    if (!show("launcher") || !show("radio") || !wait_for(hint_visible)) {
+        std::rename(hidden.c_str(), file.c_str());
+        std::fprintf(stderr, "Radio did not show the empty hint without a station file\n");
+        return 215;
+    }
+    if (!input_ok(input.click(180, 212), input)) return 1;
+    input.pump(20);
+    if (!hint_visible()) {
+        std::rename(hidden.c_str(), file.c_str());
+        return 216;
+    }
+    if (std::rename(hidden.c_str(), file.c_str()) != 0) return 217;
+    if (!input_ok(input.click(180, 212), input)) return 1;
+    if (!wait_for([&]() { return !hint_visible(); }) ||
+            with_ui_lock([]() { return radio_playback_count(); }) != 5) {
+        std::fprintf(stderr, "Radio Retry did not load the station file\n");
+        return 218;
+    }
+
+    with_ui_lock([]() { radio_playback_set_network(false); return 0; });
+    if (!input_ok(input.click(180, 245), input)) return 1;
+    if (!wait_for([&]() { return status_text() == "No network"; })) {
+        std::fprintf(stderr, "Radio did not report the missing network\n");
+        return 219;
+    }
+    with_ui_lock([]() { radio_playback_set_network(true); return 0; });
+    std::puts("Radio controls, station list, leave and retry passed");
     return 0;
 }
 
@@ -2643,11 +2751,12 @@ int test_sntp_real()
 
 bool is_self_test_option(std::string_view option)
 {
-    static constexpr std::array<std::string_view, 36> options{{
+    static constexpr std::array<std::string_view, 37> options{{
         "--self-test-home",
         "--self-test-launcher",
         "--self-test-2048",
         "--self-test-music",
+        "--self-test-radio",
         "--self-test-music-playback",
         "--self-test-music-autonext",
         "--self-test-idle",
@@ -2705,6 +2814,7 @@ int run_self_test(std::string_view option, const std::string &output_name,
     if (option == "--self-test-launcher") return test_launcher(input);
     if (option == "--self-test-2048") return test_game_2048(input);
     if (option == "--self-test-music") return test_music_ui(input);
+    if (option == "--self-test-radio") return test_radio_ui(input);
     if (option == "--self-test-music-playback") return test_music_playback(input);
     if (option == "--self-test-music-autonext") return test_music_autonext(input);
     if (option == "--self-test-home") return test_home(input);

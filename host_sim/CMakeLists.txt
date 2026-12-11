@@ -194,6 +194,9 @@ add_executable(esp_chatbot_host_sim
     "${PROJECT_ROOT}/main/modules/music/music_player.cpp"
     "${PROJECT_ROOT}/main/modules/music/music_playback.cpp"
     "${PROJECT_ROOT}/main/modules/music/music_service.cpp"
+    "${PROJECT_ROOT}/main/modules/radio/radio_controller.cpp"
+    "${PROJECT_ROOT}/main/modules/radio/radio_playback.cpp"
+    "${PROJECT_ROOT}/main/modules/radio/radio_stations.cpp"
     tests/input_injector.cpp
     tests/screenshot_capture.cpp
     tests/self_test_main.cpp
@@ -258,6 +261,26 @@ if(BUILD_TESTING)
     target_include_directories(music_spectrum_test PRIVATE "${PROJECT_ROOT}/main")
     target_link_libraries(music_spectrum_test PRIVATE Threads::Threads)
     add_test(NAME music_spectrum COMMAND music_spectrum_test)
+    find_package(Boost REQUIRED)
+    add_executable(radio_stations_test
+        "${HOST_SIM_DIR}/tests/radio_stations_test.cpp"
+        "${PROJECT_ROOT}/main/modules/radio/radio_stations.cpp")
+    target_include_directories(radio_stations_test PRIVATE "${PROJECT_ROOT}/main")
+    target_link_libraries(radio_stations_test PRIVATE Boost::headers)
+    add_test(NAME radio_stations COMMAND radio_stations_test)
+    add_executable(radio_controller_test
+        "${HOST_SIM_DIR}/tests/radio_controller_test.cpp"
+        "${PROJECT_ROOT}/main/modules/radio/radio_controller.cpp")
+    target_include_directories(radio_controller_test PRIVATE "${PROJECT_ROOT}/main")
+    add_test(NAME radio_controller COMMAND radio_controller_test)
+    add_executable(radio_playback_test
+        "${HOST_SIM_DIR}/tests/radio_playback_test.cpp"
+        "${PROJECT_ROOT}/main/modules/radio/radio_controller.cpp"
+        "${PROJECT_ROOT}/main/modules/radio/radio_playback.cpp"
+        "${PROJECT_ROOT}/main/modules/radio/radio_stations.cpp")
+    target_include_directories(radio_playback_test PRIVATE "${PROJECT_ROOT}/main")
+    target_link_libraries(radio_playback_test PRIVATE Boost::headers Threads::Threads)
+    add_test(NAME radio_playback COMMAND radio_playback_test)
     add_executable(music_library_test
         "${HOST_SIM_DIR}/tests/music_library_test.cpp"
         "${PROJECT_ROOT}/main/modules/music/id3_parser.cpp"
@@ -374,6 +397,7 @@ if(BUILD_TESTING)
         --self-test-launcher
         --self-test-2048
         --self-test-music
+        --self-test-radio
         --self-test-music-playback
         --self-test-music-autonext
         --self-test-idle

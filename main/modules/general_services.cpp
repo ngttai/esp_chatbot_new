@@ -53,7 +53,7 @@ void GeneralServices::init_audio()
             .player_task = {
                 .core_id = 0,
                 .priority = 5,
-                .stack_size = 4 * 1024,
+                .stack_size = 8 * 1024,
 #if CONFIG_SPIRAM_XIP_FROM_PSRAM
                 .stack_in_ext = true,
 #else

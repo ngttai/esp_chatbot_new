@@ -1,5 +1,6 @@
 #include "music_playback.h"
 
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,7 @@ struct Context {
 };
 
 std::unique_ptr<Context> ctx;
+std::atomic<bool> events_enabled{true};
 
 const char *state_name(music::PlayerState state)
 {
@@ -93,6 +95,7 @@ void music_playback_start(void)
     ctx = std::make_unique<Context>();
     Context *c = ctx.get();
     auto push = [c](QueuedEvent event) {
+        if (!events_enabled.load()) return;
         std::lock_guard<std::mutex> lock(c->queue_mutex);
         // A repeated Playing/Paused adds nothing; every other event changes the player.
         if (!event.failure && event.state != music::BackendState::Idle && !c->queue.empty() &&
@@ -193,6 +196,11 @@ void music_playback_test_report_open_failure(void)
 }
 
 #endif
+
+void music_playback_set_events_enabled(bool enabled)
+{
+    events_enabled.store(enabled);
+}
 
 void music_playback_get_info(music_playback_info_t *out)
 {
