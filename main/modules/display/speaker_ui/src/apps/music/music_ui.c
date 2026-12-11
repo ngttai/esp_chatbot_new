@@ -1018,6 +1018,12 @@ static void build_now_playing_page(lv_obj_t *parent)
     lv_obj_center(playlist_label);
 }
 
+static void screen_loaded_cb(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    music_data_rescan();
+}
+
 static void screen_unload_cb(lv_event_t *event)
 {
     LV_UNUSED(event);
@@ -1059,6 +1065,7 @@ void music_ui_create(lv_obj_t *parent)
     update_spacer();
     refresh_track();
     // Quick Settings is an overlay and does not unload the underlying screen.
+    lv_obj_add_event_cb(lv_obj_get_screen(parent), screen_loaded_cb, LV_EVENT_SCREEN_LOAD_START, NULL);
     lv_obj_add_event_cb(lv_obj_get_screen(parent), screen_unload_cb, LV_EVENT_SCREEN_UNLOAD_START, NULL);
     sync_timer = lv_timer_create(sync_timer_cb, MUSIC_SYNC_PERIOD, NULL);
     lv_timer_create(spectrum_timer_cb, 67, NULL);
