@@ -180,6 +180,19 @@ static int32_t row_step(void)
     return MUSIC_UI_TRACK_ROW_HEIGHT + MUSIC_UI_TRACK_ROW_GAP;
 }
 
+/* Texts shown while the library has no tracks. */
+static const char *empty_title(void)
+{
+    if(!music_data_scan_done()) return "Scanning...";
+    return music_data_storage_ready() ? "No music found" : "No SD card";
+}
+
+static const char *empty_hint(void)
+{
+    if(!music_data_scan_done()) return "Scanning...";
+    return music_data_storage_ready() ? "Add MP3 files to /Music" : "Insert a card, press play";
+}
+
 static size_t first_visible_index(void)
 {
     const int32_t offset = lv_obj_get_scroll_y(playlist_track_view) - MUSIC_UI_TRACK_ROW_FIRST_Y;
@@ -192,7 +205,7 @@ static void update_spacer(void)
     lv_obj_set_pos(playlist_spacer, 0, end_y > 0 ? end_y - 1 : 0);
     if(track_total == 0) lv_obj_remove_flag(playlist_empty_label, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(playlist_empty_label, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text(playlist_empty_label, music_data_scan_done() ? "No music found" : "Scanning...");
+    lv_label_set_text(playlist_empty_label, empty_title());
 }
 
 static void hide_row(size_t slot)
@@ -409,8 +422,8 @@ static void refresh_track(void)
         shown_track = data;
         shown_valid = true;
     } else {
-        lv_label_set_text(title_label, "No music");
-        lv_label_set_text(artist_label, music_data_scan_done() ? "Add MP3 files to /Music" : "Scanning...");
+        lv_label_set_text(title_label, music_data_scan_done() && !music_data_storage_ready() ? "No SD card" : "No music");
+        lv_label_set_text(artist_label, empty_hint());
         lv_label_set_text(duration_label, "0:00");
         lv_obj_set_style_bg_color(album_card, lv_color_hex(0x242936), 0);
         lv_obj_set_style_bg_grad_color(album_card, lv_color_hex(0x30475E), 0);
@@ -569,6 +582,10 @@ static void sync_timer_cb(lv_timer_t *timer)
     seen_version = version;
 
     sync_total();
+    if(track_total == 0) {
+        update_spacer();
+        refresh_track();
+    }
 
     music_data_track_t data;
     const bool have = track_total > 0 && music_data_get(track_index, &data);
@@ -594,6 +611,7 @@ static void play_pause_cb(lv_event_t *event)
         break;
     default:
         if(track_total > 0) music_playback_play(track_index);
+        else music_data_rescan();
         break;
     }
     sync_playback();
@@ -1028,6 +1046,7 @@ void music_ui_create(lv_obj_t *parent)
     memset(row_active, 0, sizeof(row_active));
 
     music_data_start();
+    music_data_rescan();
     music_playback_start();
     track_total = music_data_count();
     seen_version = music_data_version();

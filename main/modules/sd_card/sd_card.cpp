@@ -22,13 +22,14 @@ namespace sd_card {
 namespace {
 
 constexpr char TAG[] = "sd_card";
-constexpr uint32_t INIT_TASK_STACK_BYTES = 4096;
+constexpr uint32_t WORK_TASK_STACK_BYTES = 6144;
 
 struct Context {
     dev_fs_fat_handle_t *device = nullptr;
     sdmmc_card_t fresh = {};
     TaskHandle_t waiter = nullptr;
-    bool initialised = false;
+    void (*work)(Context *) = nullptr;
+    bool succeeded = false;
 };
 
 std::mutex recover_mutex;
@@ -53,32 +54,56 @@ void invalidate_volume(void *ctx)
     ff_sdmmc_set_disk_status_check(drive, false);
 }
 
-void init_task(void *arg)
+void work_task(void *arg)
 {
     auto *c = static_cast<Context *>(arg);
-    // The host configuration is copied first: card initialisation clears the
-    // card structure it is given.
-    const sdmmc_host_t host = c->device->card->host;
-    c->initialised = sdmmc_card_init(&host, &c->fresh) == ESP_OK;
-    if (c->initialised) *c->device->card = c->fresh;
+    c->work(c);
     xTaskNotifyGive(c->waiter);
     vTaskDelete(nullptr);
 }
 
-// Runs on its own internal-RAM stack so callers with small or external
-// stacks can use it.
-bool reinitialise(void *ctx)
+// Runs the work on its own internal-RAM stack so callers with small or
+// external stacks can use it.
+bool run_work(Context *c, void (*work)(Context *))
 {
-    auto *c = static_cast<Context *>(ctx);
+    c->work = work;
     c->waiter = xTaskGetCurrentTaskHandle();
-    c->initialised = false;
-    if (xTaskCreate(init_task, "sd_card_init", INIT_TASK_STACK_BYTES, c, uxTaskPriorityGet(nullptr), nullptr) !=
+    c->succeeded = false;
+    if (xTaskCreate(work_task, "sd_card_work", WORK_TASK_STACK_BYTES, c, uxTaskPriorityGet(nullptr), nullptr) !=
             pdPASS) {
-        ESP_LOGE(TAG, "No memory for the card init task");
+        ESP_LOGE(TAG, "No memory for the card task");
         return false;
     }
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    return c->initialised;
+    return c->succeeded;
+}
+
+void init_card(Context *c)
+{
+    // The host configuration is copied first: card initialisation clears the
+    // card structure it is given.
+    const sdmmc_host_t host = c->device->card->host;
+    c->succeeded = sdmmc_card_init(&host, &c->fresh) == ESP_OK;
+    if (c->succeeded) *c->device->card = c->fresh;
+}
+
+bool reinitialise(void *ctx)
+{
+    return run_work(static_cast<Context *>(ctx), init_card);
+}
+
+void mount_card(Context *c)
+{
+    c->succeeded = esp_board_manager_init_device_by_name(ESP_BOARD_DEVICE_NAME_FS_SDCARD) == ESP_OK;
+}
+
+dev_fs_fat_handle_t *mounted_device()
+{
+    void *handle = nullptr;
+    if (esp_board_manager_get_device_handle(ESP_BOARD_DEVICE_NAME_FS_SDCARD, &handle) != ESP_OK) return nullptr;
+    auto *device = static_cast<dev_fs_fat_handle_t *>(handle);
+    if (device == nullptr || device->card == nullptr || device->mount_point == nullptr) return nullptr;
+    return device;
 }
 
 } // namespace
@@ -89,12 +114,13 @@ bool recover()
     if (DeveloperMode::is_requested()) return false;
 
     std::lock_guard<std::mutex> lock(recover_mutex);
-    void *handle = nullptr;
-    if (esp_board_manager_get_device_handle(ESP_BOARD_DEVICE_NAME_FS_SDCARD, &handle) != ESP_OK || handle == nullptr) {
-        return false;
+    context.device = mounted_device();
+    if (context.device == nullptr) {
+        // No card was mounted at boot: mount one that has been inserted since.
+        if (!run_work(&context, mount_card) || mounted_device() == nullptr) return false;
+        ESP_LOGI(TAG, "SD card is mounted");
+        return true;
     }
-    context.device = static_cast<dev_fs_fat_handle_t *>(handle);
-    if (context.device->card == nullptr || context.device->mount_point == nullptr) return false;
 
     const CardOps ops{responds, invalidate_volume, reinitialise, &context};
     const Outcome outcome = recover_card(ops);

@@ -162,8 +162,18 @@ int main()
         CHECK(wait_for([&] { return bool(worker.cover_of(0)); }));
     }
 
-    music_data_set_root(root.c_str());
+    // A library that came up empty is scanned again on request.
+    const fs::path empty = root / "empty";
+    fs::create_directories(empty);
+    music_data_set_root(empty.c_str());
     music_data_start();
+    CHECK(wait_for([] { return music_data_scan_done(); }));
+    CHECK(music_data_count() == 0 && music_data_storage_ready());
+    const uint32_t empty_version = music_data_version();
+
+    music_data_set_root(root.c_str());
+    music_data_rescan();
+    CHECK(music_data_version() > empty_version);
     CHECK(wait_for([] { return music_data_count() == 2 && music_data_get_cover(0); }));
     const auto *first = music_data_get_cover(0);
     CHECK(first && first->width == 128 && first->height == 128 && red(first->pixels));
