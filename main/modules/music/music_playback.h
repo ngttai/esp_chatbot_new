@@ -48,6 +48,9 @@ void music_playback_test_report_open_failure(void);
 
 void music_playback_get_info(music_playback_info_t *out);
 
+/* Audio events are dropped while disabled, so another app can use the audio service. */
+void music_playback_set_events_enabled(bool enabled);
+
 #ifdef __cplusplus
 }
 #endif

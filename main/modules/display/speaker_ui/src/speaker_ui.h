@@ -56,6 +56,7 @@ typedef enum {
     SPEAKER_UI_SCREEN_QUICK,
     SPEAKER_UI_SCREEN_GAME,
     SPEAKER_UI_SCREEN_MUSIC,
+    SPEAKER_UI_SCREEN_RADIO,
 } speaker_ui_screen_t;
 
 void speaker_ui_create(void);
