@@ -12,11 +12,18 @@ namespace fs = std::filesystem;
 namespace {
 
 fs::path fixture_root;
+fs::path radio_fixture_root;
 
 void remove_fixture()
 {
     std::error_code ec;
     if (!fixture_root.empty()) fs::remove_all(fixture_root, ec);
+}
+
+void remove_radio_fixture()
+{
+    std::error_code ec;
+    if (!radio_fixture_root.empty()) fs::remove_all(radio_fixture_root, ec);
 }
 
 } // namespace
@@ -54,6 +61,28 @@ void prepare_music_fixture(bool force)
         number++;
     }
     setenv("ESP_CHATBOT_MUSIC_DIR", music_dir.string().c_str(), 1);
+}
+
+void prepare_radio_fixture(bool force)
+{
+    const char *existing = std::getenv("ESP_CHATBOT_RADIO_FILE");
+    if (!force && existing != nullptr && existing[0] != '\0') return;
+
+    std::error_code ec;
+    std::string pattern = (fs::temp_directory_path(ec) / "esp_chatbot_radio_XXXXXX").string();
+    if (mkdtemp(pattern.data()) == nullptr) return;
+    radio_fixture_root = pattern;
+    std::atexit(remove_radio_fixture);
+
+    const fs::path file = radio_fixture_root / "stations.json";
+    std::ofstream(file) << R"({"stations": [
+  {"name": "Morning News", "url": "http://radio.invalid/news.mp3"},
+  {"name": "V\u0129nh Long FM90.2", "url": "https://radio.invalid/vinhlong/playlist.m3u8"},
+  {"name": "Jazz Corner", "url": "http://radio.invalid/jazz"},
+  {"name": "Classic Hour", "url": "http://radio.invalid/classic"},
+  {"name": "Night Beats", "url": "http://radio.invalid/night"}
+]})";
+    setenv("ESP_CHATBOT_RADIO_FILE", file.string().c_str(), 1);
 }
 
 } // namespace host_sim

@@ -73,6 +73,9 @@ the visual parity test when present. The v1.1 overrides record the intentional
 single-page launcher (`Clock`, `Settings`), its pressed state, and the Self-test
 entry added to Settings without replacing the imported Phase 0 references.
 
+The current launcher overrides show the first of three pages, which the Radio app
+added as the fifth launcher entry.
+
 The approved Display override contains manual Brightness and the enabled
 Lift to wake switch, with no Auto adjust row. Its SHA-256 is
 `c39f11bc9a4b04f57ca3cb72c615fc7043d749c7cb80f7dfe7effe7f2589c77d`.

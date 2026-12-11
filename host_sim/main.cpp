@@ -226,6 +226,7 @@ int run_main(int argc, char **argv)
     });
 
     host_sim::prepare_music_fixture(self_test_mode);
+    host_sim::prepare_radio_fixture(self_test_mode);
     gui::lvgl::lock_thread();
     speaker_ui_create();
     speaker_ui_set_input(input);

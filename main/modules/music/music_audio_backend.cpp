@@ -19,19 +19,21 @@ using AudioHelper = esp_brookesia::service::helper::Audio;
 using PlaybackHelper = esp_brookesia::service::helper::AudioPlayback;
 using esp_brookesia::service::helper::Timeout;
 
-constexpr uint32_t kCallTimeoutMs = 500;
+constexpr uint32_t kDefaultCallTimeoutMs = 500;
 constexpr size_t kMaxQueuedCommands = 16;
 
 std::string to_url(const std::string &path)
 {
+    // Network streams are passed through unchanged.
+    if (path.rfind("http://", 0) == 0 || path.rfind("https://", 0) == 0) return path;
     return "file://" + (!path.empty() && path[0] == '/' ? path.substr(1) : path);
 }
 
 class AudioBackend final : public music::PlayerBackend {
 public:
     AudioBackend(std::function<void(music::BackendState)> on_state,
-                 std::function<void(music::BackendCommand, uint64_t)> on_failed)
-        : on_state_(std::move(on_state)), on_failed_(std::move(on_failed))
+                 std::function<void(music::BackendCommand, uint64_t)> on_failed, uint32_t call_timeout_ms)
+        : on_state_(std::move(on_state)), on_failed_(std::move(on_failed)), call_timeout_ms_(call_timeout_ms)
     {
         subscribe();
     }
@@ -108,19 +110,19 @@ private:
             return check("play", PlaybackHelper::call_function_sync(
                 PlaybackHelper::FunctionId::Play, to_url(command.path),
                 BROOKESIA_DESCRIBE_TO_JSON(AudioHelper::PlayUrlConfig{}).as_object(),
-                Timeout(kCallTimeoutMs)));
+                Timeout(call_timeout_ms_)));
         case music::BackendCommand::Pause:
             MUSIC_LOG("cmd pause");
             return check("pause", PlaybackHelper::call_function_sync(
-                PlaybackHelper::FunctionId::Pause, Timeout(kCallTimeoutMs)));
+                PlaybackHelper::FunctionId::Pause, Timeout(call_timeout_ms_)));
         case music::BackendCommand::Resume:
             MUSIC_LOG("cmd resume");
             return check("resume", PlaybackHelper::call_function_sync(
-                PlaybackHelper::FunctionId::Resume, Timeout(kCallTimeoutMs)));
+                PlaybackHelper::FunctionId::Resume, Timeout(call_timeout_ms_)));
         case music::BackendCommand::Stop:
             MUSIC_LOG("cmd stop");
             return check("stop", PlaybackHelper::call_function_sync(
-                PlaybackHelper::FunctionId::Stop, Timeout(kCallTimeoutMs)));
+                PlaybackHelper::FunctionId::Stop, Timeout(call_timeout_ms_)));
         }
         return false;
     }
@@ -151,6 +153,7 @@ private:
 
     std::function<void(music::BackendState)> on_state_;
     std::function<void(music::BackendCommand, uint64_t)> on_failed_;
+    const uint32_t call_timeout_ms_;
     esp_brookesia::service::EventRegistry::SignalConnection connection_;
     std::mutex mutex_;
     std::condition_variable cv_;
@@ -164,9 +167,16 @@ private:
 namespace music {
 
 std::unique_ptr<PlayerBackend> make_audio_backend(std::function<void(BackendState)> on_state,
+                                                  std::function<void(BackendCommand, uint64_t)> on_failed,
+                                                  uint32_t call_timeout_ms)
+{
+    return std::make_unique<AudioBackend>(std::move(on_state), std::move(on_failed), call_timeout_ms);
+}
+
+std::unique_ptr<PlayerBackend> make_audio_backend(std::function<void(BackendState)> on_state,
                                                   std::function<void(BackendCommand, uint64_t)> on_failed)
 {
-    return std::make_unique<AudioBackend>(std::move(on_state), std::move(on_failed));
+    return make_audio_backend(std::move(on_state), std::move(on_failed), kDefaultCallTimeoutMs);
 }
 
 } // namespace music

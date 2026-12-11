@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "esp_gmf_pool.h"
 #include "esp_gmf_audio_dec.h"
+#include "esp_crt_bundle.h"
 #include "esp_audio_simple_player_private.h"
 
 static const char *TAG = "ASP_POOL";
@@ -22,6 +23,8 @@ void asp_pool_register_io(esp_asp_handle_t handle)
     esp_gmf_io_handle_t http = NULL;
     http_cfg.dir = ESP_GMF_IO_DIR_READER;
     http_cfg.event_handle = NULL;
+    // Verify HTTPS servers against the built-in certificate bundle.
+    http_cfg.crt_bundle_attach = esp_crt_bundle_attach;
     esp_gmf_io_http_init(&http_cfg, &http);
     esp_gmf_pool_register_io(player->pool, http, NULL);
 #endif  /* CONFIG_ESP_AUDIO_SIMPLE_PLAYER_HTTP_EN */

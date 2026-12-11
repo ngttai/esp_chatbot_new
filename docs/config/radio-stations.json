@@ -1,0 +1,17 @@
+{
+  "stations": [
+    {"name": "VOV1", "url": "https://str.vov.gov.vn/vovlive/vov1vov5Vietnamese.sdp_aac/playlist.m3u8"},
+    {"name": "VOV2", "url": "https://audio-lss.vov.vn/live/vov2.m3u8"},
+    {"name": "VOV3", "url": "https://audio-lss.vov.vn/live/vov3.m3u8"},
+    {"name": "VOV Giao thông Hà Nội", "url": "https://play.vovgiaothong.vn/live/gthn/playlist.m3u8"},
+    {"name": "VOV Giao thông TP.HCM FM91", "url": "https://play.vovgiaothong.vn/live/gthcm/playlist.m3u8"},
+    {"name": "Vĩnh Long FM90.2", "url": "https://radiovietnamonline.com/api/v3/radios/phatthanh/radio-vinhlong.m3u8"},
+    {"name": "Đồng Tháp FM98.4", "url": "http://64d0d74b76158.streamlock.net:1935/THDTR/thdtradio/playlist.m3u8"},
+    {"name": "Long An FM96.9", "url": "https://cdn.la34.com.vn/live/2851dd3d9016ac74d84b0c4a7a659f76891/playlist.m3u8"},
+    {"name": "KEXP 90.3 Seattle", "url": "https://kexp.streamguys1.com/kexp160.aac"},
+    {"name": "NPR News", "url": "https://npr-ice.streamguys1.com/live.mp3"},
+    {"name": "BBC World Service", "url": "http://stream.live.vc.bbcmedia.co.uk/bbc_world_service"},
+    {"name": "SomaFM Groove Salad", "url": "https://ice1.somafm.com/groovesalad-128-mp3"},
+    {"name": "Radio Paradise", "url": "https://stream.radioparadise.com/mp3-128"}
+  ]
+}

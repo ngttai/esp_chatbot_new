@@ -10,6 +10,8 @@
 #include "lvgl.h"
 #include "apps/game_2048/game_2048.h"
 #include "apps/music/music_ui.h"
+#include "apps/radio/radio_ui.h"
+#include "modules/radio/radio_playback.h"
 #include "flip_clock/flip_clock.h"
 #include "flip_clock/weather_panel.h"
 
@@ -57,6 +59,7 @@ LV_IMAGE_DECLARE(esp_brookesia_app_icon_wlan_level3_36_36);
 LV_IMAGE_DECLARE(esp_brookesia_app_icon_wlan_lock_48_48);
 LV_IMAGE_DECLARE(esp_brookesia_app_icon_launcher_ai_profile_112_112);
 LV_IMAGE_DECLARE(music_launcher_icon_112_112);
+LV_IMAGE_DECLARE(radio_launcher_icon_112_112);
 LV_IMAGE_DECLARE(img_app_2048);
 LV_IMAGE_DECLARE(img_app_calculator);
 LV_IMAGE_DECLARE(img_app_timer);
@@ -95,7 +98,7 @@ extern lv_obj_t *ui_ScreenAIProfilePanelPanelIndicator1;
 extern lv_obj_t *ui_ScreenAIProfilePanelPanelIndicator2;
 
 typedef struct { const char *name; const lv_image_dsc_t *image; lv_event_cb_t cb; } app_t;
-static lv_obj_t *idle, *launcher, *quick, *settings, *ai, *timer_screen, *game_2048_screen, *music_screen;
+static lv_obj_t *idle, *launcher, *quick, *settings, *ai, *timer_screen, *game_2048_screen, *music_screen, *radio_screen;
 static uint32_t activity_revision;
 static lv_obj_t *settings_wlan, *settings_sound, *settings_display, *settings_about, *settings_self_test;
 static lv_obj_t *settings_developer, *settings_restore;
@@ -108,6 +111,7 @@ static lv_obj_t *settings_scroller, *settings_wlan_scroller;
 static lv_obj_t *launcher_home_bar, *quick_home_bar, *settings_home_bar, *ai_home_bar, *timer_home_bar;
 static lv_obj_t *game_2048_home_bar;
 static lv_obj_t *music_home_bar;
+static lv_obj_t *radio_home_bar;
 static lv_obj_t *wlan_home_bar, *sound_home_bar, *display_home_bar, *about_home_bar, *self_test_home_bar;
 static lv_obj_t *developer_home_bar, *factory_home_bar;
 static lv_obj_t *wlan_verify_home_bar, *softap_home_bar;
@@ -312,6 +316,12 @@ static void show_music(lv_event_t *e)
     music_ui_show_now_playing();
     load(music_screen);
 }
+static void show_radio(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    radio_ui_show_now_playing();
+    load(radio_screen);
+}
 static void show_launcher_long(lv_event_t *e) { LV_UNUSED(e); load(launcher); }
 
 static void show_screen_ref(lv_event_t *e)
@@ -327,6 +337,7 @@ static const app_t apps[] = {
     {"Settings", &esp_brookesia_app_icon_launcher_settings_112_112, show_settings},
     {"2048", &img_app_2048, show_game_2048},
     {"Music", &music_launcher_icon_112_112, show_music},
+    {"Radio", &radio_launcher_icon_112_112, show_radio},
 };
 
 static int launcher_app_count(void)
@@ -439,6 +450,7 @@ static lv_obj_t *active_home_bar(void)
     if(active == timer_screen) return timer_home_bar;
     if(active == game_2048_screen) return game_2048_home_bar;
     if(active == music_screen) return music_home_bar;
+    if(active == radio_screen) return radio_home_bar;
     return NULL;
 }
 
@@ -729,7 +741,8 @@ static void home_loaded(lv_event_t *e)
     lv_obj_t *screens[] = {
         launcher, settings, settings_wlan, settings_wlan_verify, settings_softap,
         settings_sound, settings_display, settings_about, settings_self_test,
-        settings_developer, settings_restore, ai, timer_screen, game_2048_screen, music_screen
+        settings_developer, settings_restore, ai, timer_screen, game_2048_screen, music_screen,
+        radio_screen
     };
     for(size_t i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
         reset_scroll_tree(screens[i]);
@@ -763,6 +776,14 @@ static void create_music(void)
     lv_obj_t *content = screen_content(music_screen, lv_color_hex(0x14161D));
     music_ui_create(content);
     music_home_bar = create_home_indicator(content);
+}
+
+static void create_radio(void)
+{
+    radio_screen = lv_obj_create(NULL);
+    lv_obj_t *content = screen_content(radio_screen, lv_color_hex(0x14161D));
+    radio_ui_create(content);
+    radio_home_bar = create_home_indicator(content);
 }
 
 /* Quick Settings Volume/Brightness: firmware cycles the level on a short click (icon
@@ -1303,6 +1324,7 @@ static void set_wlan_enabled(bool enabled, lv_obj_t *source)
 void speaker_ui_set_wifi_connected(bool connected)
 {
     quick_wifi_connected = wlan_enabled && connected;
+    radio_playback_set_network(quick_wifi_connected);
     if(quick_wifi_status_icon == NULL || speaker_ui_is_quick_transitioning()) return;
     if(!wlan_enabled) lv_obj_add_flag(quick_wifi_status_icon, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_remove_flag(quick_wifi_status_icon, LV_OBJ_FLAG_HIDDEN);
@@ -1981,7 +2003,7 @@ void speaker_ui_create(void)
     esp_brookesia_squareline_ui_comp_init();
     create_launcher(); create_idle(); create_quick(); create_settings(); create_settings_subpages();
     create_wlan_keyboard();
-    create_ai(); create_timer(); create_game_2048(); create_music();
+    create_ai(); create_timer(); create_game_2048(); create_music(); create_radio();
     /* Wire every WLAN-state-dependent widget (Settings switch, Quick Settings Wi-Fi
      * button/status icon, WLAN screen's connected/available/SoftAP groups) to the
      * initial state now that they all exist. */
@@ -2028,6 +2050,7 @@ bool speaker_ui_is_screen_active(const char *name)
     lv_obj_t *active = lv_screen_active();
     if(!strcmp(name, "quick")) return quick_open;
     if(!strcmp(name, "launcher-page-2")) return active == launcher && page_index == 1;
+    if(!strcmp(name, "launcher-page-3")) return active == launcher && page_index == 2;
     if(!strcmp(name, "settings")) return active == settings;
     if(!strcmp(name, "wlan")) return active == settings_wlan;
     if(!strcmp(name, "wlan-connect")) return active == settings_wlan_verify;
@@ -2043,6 +2066,8 @@ bool speaker_ui_is_screen_active(const char *name)
     if(!strcmp(name, "2048")) return active == game_2048_screen;
     if(!strcmp(name, "music")) return active == music_screen;
     if(!strcmp(name, "music-playlist")) return active == music_screen && music_ui_is_playlist_visible();
+    if(!strcmp(name, "radio")) return active == radio_screen;
+    if(!strcmp(name, "radio-list")) return active == radio_screen && radio_ui_is_list_visible();
     return false;
 }
 
@@ -2055,6 +2080,7 @@ speaker_ui_screen_t speaker_ui_get_active_screen(void)
     if(active == timer_screen) return SPEAKER_UI_SCREEN_CLOCK;
     if(active == game_2048_screen) return SPEAKER_UI_SCREEN_GAME;
     if(active == music_screen) return SPEAKER_UI_SCREEN_MUSIC;
+    if(active == radio_screen) return SPEAKER_UI_SCREEN_RADIO;
     if(active == ai) return SPEAKER_UI_SCREEN_AI;
     if(active == settings_wlan_verify || active == settings_softap ||
        active == settings_self_test || active == settings_developer ||
@@ -2108,6 +2134,19 @@ bool speaker_ui_show(const char *name)
     else if(!strcmp(name, "music-playlist")) {
         music_ui_show_playlist();
         lv_screen_load(music_screen);
+    }
+    else if(!strcmp(name, "radio")) {
+        radio_ui_show_now_playing();
+        lv_screen_load(radio_screen);
+    }
+    else if(!strcmp(name, "radio-list")) {
+        lv_screen_load(radio_screen);
+        radio_ui_show_list();
+    }
+    else if(!strcmp(name, "launcher-page-3")) {
+        page_index = 2;
+        render_page();
+        lv_screen_load(launcher);
     }
     else if(!strcmp(name, "quick")) {
         quick_gesture_tracking = false;
