@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "modules/sd_card/sd_card.hpp"
 #include "music_pthread.hpp"
 #include "music_service.hpp"
 
@@ -29,6 +30,8 @@ std::string default_root()
 }
 
 std::unique_ptr<music::ScopedThreadConfig> worker_config;
+// Keeps the reported version increasing across scanner restarts.
+uint32_t version_base = 0;
 
 void setup_worker_thread()
 {
@@ -55,10 +58,24 @@ void music_data_start(void)
     music::Service::Config config;
     config.root = default_root();
     config.cover_loader = music::load_cover;
+    config.storage_check = [] { return sd_card::recover(); };
     config.thread_setup = setup_worker_thread;
     config.thread_restore = restore_worker_thread;
     service = std::make_unique<music::Service>(std::move(config));
     service->start();
+}
+
+void music_data_rescan(void)
+{
+    if (!service || !service->scan_done() || service->count() != 0) return;
+    version_base += service->version() + 1;
+    service.reset();
+    music_data_start();
+}
+
+bool music_data_storage_ready(void)
+{
+    return !service || service->storage_ready();
 }
 
 size_t music_data_count(void)
@@ -73,7 +90,7 @@ bool music_data_scan_done(void)
 
 uint32_t music_data_version(void)
 {
-    return service ? service->version() : 0;
+    return version_base + (service ? service->version() : 0);
 }
 
 bool music_data_get(size_t index, music_data_track_t *out)

@@ -195,6 +195,7 @@ bool Service::pick_next_locked(size_t &index) const
 
 void Service::run()
 {
+    if (config_.storage_check) storage_ready_ = config_.storage_check();
     if (!scan_phase()) return;
 
     std::unique_lock<std::mutex> lock(mutex_);

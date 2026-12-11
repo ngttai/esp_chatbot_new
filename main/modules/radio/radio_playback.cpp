@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "radio_controller.hpp"
+#include "modules/sd_card/sd_card.hpp"
 #include "radio_stations.hpp"
 
 #ifdef ESP_PLATFORM
@@ -296,6 +297,7 @@ void radio_playback_reload(void)
     Context *c = ctx.get();
     c->post_io([c] {
         auto loaded = std::make_unique<LoadedList>();
+        (void)sd_card::recover();
         (void)radio::load_stations(stations_path(), loaded->stations);
         loaded->last_index = load_last_index();
         std::lock_guard<std::mutex> lock(c->loaded_mutex);

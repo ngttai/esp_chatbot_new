@@ -22,6 +22,7 @@
 
 #include "log_ring.hpp"
 #include "log_rotation.hpp"
+#include "modules/sd_card/sd_card.hpp"
 
 namespace sd_logger {
 namespace {
@@ -119,7 +120,7 @@ private:
     {
         const uint32_t now = now_ms();
         if (fd_ < 0 && (!retry_pending_ || now - retry_since_ms_ >= RETRY_MS)) {
-            if (!open_file()) fail(now);
+            if (!card_ready() || !open_file()) fail(now);
         }
         if (fd_ < 0) {
             discard_backlog();
@@ -137,6 +138,13 @@ private:
             dirty_ = false;
             synced_ms_ = now;
         }
+    }
+
+    static bool card_ready()
+    {
+        if (sd_card::recover()) return true;
+        errno = ENODEV;
+        return false;
     }
 
     void fail(uint32_t now)
