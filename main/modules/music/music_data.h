@@ -37,6 +37,11 @@ void music_data_set_root(const char *path);
 /* Starts the background scanner once. Safe to call repeatedly. */
 void music_data_start(void);
 
+/* Scans again when the finished scan found no tracks. */
+void music_data_rescan(void);
+/* False when the last scan found no usable storage. */
+bool music_data_storage_ready(void);
+
 size_t music_data_count(void);
 bool music_data_scan_done(void);
 uint32_t music_data_version(void);

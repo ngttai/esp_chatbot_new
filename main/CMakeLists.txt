@@ -23,6 +23,7 @@ set(SRCS
     "modules/radio/radio_controller.cpp"
     "modules/radio/radio_playback.cpp"
     "modules/radio/radio_stations.cpp"
+    "modules/sd_card/sd_card.cpp"
     "modules/profiler.cpp"
     "modules/touch_sensor.cpp"
     "modules/weather_config.cpp"

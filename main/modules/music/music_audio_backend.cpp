@@ -7,6 +7,7 @@
 #include <thread>
 #include <utility>
 
+#include "modules/sd_card/sd_card.hpp"
 
 #include "brookesia/service_helper.hpp"
 #include "brookesia/service_manager.hpp"
@@ -22,10 +23,15 @@ using esp_brookesia::service::helper::Timeout;
 constexpr uint32_t kDefaultCallTimeoutMs = 500;
 constexpr size_t kMaxQueuedCommands = 16;
 
+bool is_card_path(const std::string &path)
+{
+    return path.rfind("http://", 0) != 0 && path.rfind("https://", 0) != 0;
+}
+
 std::string to_url(const std::string &path)
 {
     // Network streams are passed through unchanged.
-    if (path.rfind("http://", 0) == 0 || path.rfind("https://", 0) == 0) return path;
+    if (!is_card_path(path)) return path;
     return "file://" + (!path.empty() && path[0] == '/' ? path.substr(1) : path);
 }
 
@@ -107,6 +113,7 @@ private:
         case music::BackendCommand::Play:
             MUSIC_LOG("cmd play %s", command.path.c_str());
             subscribe();
+            if (is_card_path(command.path)) (void)sd_card::recover();
             return check("play", PlaybackHelper::call_function_sync(
                 PlaybackHelper::FunctionId::Play, to_url(command.path),
                 BROOKESIA_DESCRIBE_TO_JSON(AudioHelper::PlayUrlConfig{}).as_object(),

@@ -38,6 +38,9 @@ public:
         // Replaceable parser, defaults to parse_mp3_file.
         ParseFn parse;
         std::function<CoverPtr(const char *, const ParseOptions &)> cover_loader;
+        // Runs on the worker thread before the scan; returns false when the
+        // storage holding the music folder is unavailable.
+        std::function<bool()> storage_check;
         // Runs on the caller's thread right before the worker thread is created.
         std::function<void()> thread_setup;
         // Runs after the worker thread was created.
@@ -64,6 +67,8 @@ public:
 
     size_t count() const;
     bool scan_done() const { return scan_done_.load(); }
+    // Result of the storage check made before the scan.
+    bool storage_ready() const { return storage_ready_.load(); }
     // Increases whenever the list or any track data changes.
     uint32_t version() const { return version_.load(); }
     bool snapshot(size_t index, TrackView &out) const;
@@ -93,6 +98,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};
     std::atomic<bool> scan_done_{false};
+    std::atomic<bool> storage_ready_{true};
     std::atomic<uint32_t> epoch_{0};
     std::atomic<uint32_t> version_{0};
 

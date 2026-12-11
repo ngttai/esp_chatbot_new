@@ -237,6 +237,28 @@ int test_scroll_cancels_in_flight_parse(const fs::path &root)
     return 0;
 }
 
+int test_storage_check_result_is_reported(const fs::path &root)
+{
+    const fs::path dir = root / "storage";
+    fs::create_directories(dir);
+    ParseProbe probe;
+    for (bool available : {false, true}) {
+        std::atomic<int> checks{0};
+        music::Service::Config config = make_config(dir, probe);
+        config.storage_check = [&checks, available] {
+            checks++;
+            return available;
+        };
+        music::Service service(std::move(config));
+        CHECK(service.storage_ready());
+        service.start();
+        CHECK(await([&] { return service.scan_done(); }));
+        CHECK(checks.load() == 1);
+        CHECK(service.storage_ready() == available);
+    }
+    return 0;
+}
+
 int test_wanted_change_cancels_stale_parse(const fs::path &root)
 {
     const fs::path dir = root / "stale";
@@ -393,6 +415,7 @@ int main(int argc, char **argv)
         test_failed_file_is_not_retried,
         test_stop_while_blocked,
         test_empty_and_missing_root,
+        test_storage_check_result_is_reported,
     };
     const int only = argc > 1 ? std::atoi(argv[1]) : -1;
 
