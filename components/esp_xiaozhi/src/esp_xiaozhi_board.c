@@ -38,7 +38,14 @@ esp_err_t esp_xiaozhi_chat_get_board_info(esp_xiaozhi_chat_board_info_t *board_i
     ESP_RETURN_ON_ERROR(ret, TAG, "Failed to initialize keystore: %s", esp_err_to_name(ret));
 
     ret = esp_xiaozhi_chat_keystore_get_string(&xiaozhi_chat_keystore, "uuid", "", board_info->uuid, sizeof(board_info->uuid));
-    if (ret) {
+    // Only a missing or empty value gets a new UUID; other read errors keep the stored one.
+    const bool uuid_missing = (ret == ESP_ERR_NOT_FOUND) || ((ret == ESP_OK) && (board_info->uuid[0] == '\0'));
+    if (!uuid_missing && (ret != ESP_OK)) {
+        ESP_LOGE(TAG, "Failed to read UUID: %s", esp_err_to_name(ret));
+        esp_xiaozhi_chat_keystore_deinit(&xiaozhi_chat_keystore);
+        return ret;
+    }
+    if (uuid_missing) {
         uint8_t uuid[16] = {0};
 
         esp_fill_random(uuid, sizeof(uuid));

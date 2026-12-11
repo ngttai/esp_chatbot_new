@@ -151,6 +151,7 @@ void store_profile_key(FakeGauge &gauge, const ParamCEDV &profile)
     gauge.params[AddressEMF] = profile.EMF;
     gauge.params[AddressT0] = profile.T0;
     gauge.params[AddressStartDOD20] = profile.DOD20;
+    gauge.params[AddressStartDOD50] = profile.DOD50;
 }
 
 bq27220_handle_t init_gauge(FakeGauge &gauge, ParamCEDV &profile)
@@ -208,6 +209,21 @@ int test_lasting_read_failure_does_not_rewrite_profile()
     CHECK(handle != nullptr);
     CHECK(capacity_gauge.enter_cfg_update == 0);
     CHECK(capacity_gauge.param_writes == 0);
+    CHECK(bq27220_deinit(handle));
+    return 0;
+}
+
+int test_wrong_dod50_is_rewritten()
+{
+    FakeGauge gauge;
+    ParamCEDV profile = make_profile();
+    store_profile_key(gauge, profile);
+    gauge.params[AddressStartDOD50] = 3880;
+    bq27220_handle_t handle = init_gauge(gauge, profile);
+    CHECK(handle != nullptr);
+    CHECK(gauge.enter_cfg_update == 1);
+    CHECK(gauge.exit_cfg_update == 1);
+    CHECK(gauge.params[AddressStartDOD50] == profile.DOD50);
     CHECK(bq27220_deinit(handle));
     return 0;
 }
@@ -345,6 +361,9 @@ int main()
         return 1;
     }
     if (test_lasting_read_failure_does_not_rewrite_profile() != 0) {
+        return 1;
+    }
+    if (test_wrong_dod50_is_rewritten() != 0) {
         return 1;
     }
     if (test_different_profile_is_written() != 0) {
