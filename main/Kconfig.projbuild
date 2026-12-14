@@ -180,4 +180,13 @@ menu "Example Configuration"
             and the directory is capped at 32 MB. Nothing is written in
             Developer Mode.
 
+    config EXAMPLE_REMOTE_CONTROL
+        bool "Accept UI test commands over USB"
+        default y
+        help
+            Read commands from the USB Serial/JTAG receive channel to inject
+            touches, query the UI state and capture the screen, so the UI can
+            be tested without touching the board. Log output is unchanged
+            while no command is sent. Not started in Developer Mode.
+
 endmenu

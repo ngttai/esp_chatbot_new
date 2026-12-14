@@ -1,0 +1,29 @@
+# Home -> launcher -> each page -> Settings -> back home, with a capture at each step.
+ping
+wake
+shot 01-home.png
+swipe 180 355 180 150 300
+wait-screen Launcher 3000
+tree
+shot 02-launcher-page1.png
+swipe 300 180 60 180 250
+sleep 500
+tree
+shot 03-launcher-page2.png
+swipe 300 180 60 180 250
+sleep 500
+tree
+shot 04-launcher-page3.png
+swipe 60 180 300 180 250
+sleep 300
+swipe 60 180 300 180 250
+sleep 500
+tap-label Settings
+wait-screen Settings 3000
+tree
+shot 05-settings.png
+swipe 180 355 180 150 300
+wait-screen Launcher 3000
+swipe 180 355 180 150 300
+wait-screen Home 3000
+state

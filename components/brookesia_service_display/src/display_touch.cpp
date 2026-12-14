@@ -535,6 +535,15 @@ bool Display::is_buffer_output_valid(const BufferOutputConfig &config, size_t bp
 }
 
 
+void Display::set_present_observer(PresentObserver observer, void *context)
+{
+    if (observer != nullptr) {
+        present_observer_context_.store(context, std::memory_order_release);
+    }
+    present_observer_.store(observer, std::memory_order_release);
+}
+
+
 Display::PresentResult Display::present_frame_to_output(
     const OutputDrawTarget &target, const FrameInfo &frame, const RawBuffer &data, uint32_t timeout_ms
 ) const
@@ -548,6 +557,11 @@ Display::PresentResult Display::present_frame_to_output(
                                    frame.x, frame.y, frame.x + frame.width, frame.y + frame.height, data.data_ptr,
                                    timeout_ms
                                );
+        if (presented) {
+            if (const auto observer = present_observer_.load(std::memory_order_acquire)) {
+                observer(present_observer_context_.load(std::memory_order_acquire), frame, data.data_ptr);
+            }
+        }
         return presented ? PresentResult::Presented : PresentResult::Error;
     }
     case OutputSlot::Buffer: {

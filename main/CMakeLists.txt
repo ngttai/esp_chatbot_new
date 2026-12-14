@@ -41,6 +41,10 @@ if (CONFIG_EXAMPLE_SD_LOGGER)
     list(APPEND SRCS "modules/sd_logger/sd_logger.cpp")
 endif()
 
+if (CONFIG_EXAMPLE_REMOTE_CONTROL)
+    list(APPEND SRCS "modules/remote_control/remote_control.cpp")
+endif()
+
 # Limit imported source discovery to the active Speaker UI tree. This
 # prevents archived or experimental files elsewhere under main/ from silently
 # becoming part of the firmware.

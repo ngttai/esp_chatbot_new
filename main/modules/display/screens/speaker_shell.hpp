@@ -34,6 +34,8 @@ public:
     );
     bool request_show_clock();
     bool request_show_home();
+    // Name of the screen currently shown, as used in the log.
+    static const char *active_screen_name();
 
 private:
     enum class NavigationTarget : uint8_t {

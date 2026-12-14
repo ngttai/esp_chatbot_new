@@ -392,6 +392,11 @@ void ScreenSpeakerShell::publish_power_inputs()
     );
 }
 
+const char *ScreenSpeakerShell::active_screen_name()
+{
+    return screen_name(speaker_ui_get_active_screen());
+}
+
 void ScreenSpeakerShell::poll_idle_timeout()
 {
     const speaker_ui_screen_t screen = speaker_ui_get_active_screen();
