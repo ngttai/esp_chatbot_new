@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -160,6 +161,12 @@ public:
 
     /// Remove any synthetic touch override for @p output_name, restoring hardware snapshots.
     std::expected<void, std::string> clear_injected_touch(std::string_view output_name);
+
+    /// Called after a frame reaches a HAL panel, from the task that presented it. Must not block.
+    using PresentObserver = void (*)(void *context, const FrameInfo &frame, const uint8_t *data);
+
+    /// Install or remove (nullptr) the panel present observer.
+    void set_present_observer(PresentObserver observer, void *context);
     /**
      * @brief Present a frame through the active output synchronously or as a no-wait submit.
      *
@@ -529,6 +536,8 @@ private:
     FrameCompletedSignal frame_completed_signal_;
     TouchUpdatedSignal touch_updated_signal_;
     TouchGestureSignal touch_gesture_signal_;
+    std::atomic<PresentObserver> present_observer_{nullptr};
+    std::atomic<void *> present_observer_context_{nullptr};
     dataflow::ProviderRegistration dataflow_provider_registration_;
 };
 

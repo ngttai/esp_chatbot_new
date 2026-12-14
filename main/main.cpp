@@ -27,6 +27,9 @@
 #if defined(CONFIG_EXAMPLE_SD_LOGGER)
 #include "modules/sd_logger/sd_logger.hpp"
 #endif
+#if defined(CONFIG_EXAMPLE_REMOTE_CONTROL)
+#include "modules/remote_control/remote_control.hpp"
+#endif
 #include "esp_heap_caps.h"
 
 using namespace esp_brookesia;
@@ -158,6 +161,10 @@ extern "C" void app_main(void)
         Display::get_instance().start({
             .task_scheduler = backend_scheduler,
         });
+
+#if defined(CONFIG_EXAMPLE_REMOTE_CONTROL)
+        remote_control::start();
+#endif
 
         if (!ImuGesture::get_instance().init()) {
             BROOKESIA_LOGW("BMI270 motion gesture is unavailable; continue without motion-triggered emotes");
