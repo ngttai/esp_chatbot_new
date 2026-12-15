@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include "driver/usb_serial_jtag.h"
 #include "hal/usb_serial_jtag_ll.h"
 #include "lvgl.h"
 
@@ -440,13 +441,22 @@ void handle_command(const Command &command)
     }
 }
 
+// Reads pending bytes without blocking; the driver owns the receive channel once installed.
+int read_input(uint8_t *buffer, size_t size)
+{
+    if (usb_serial_jtag_is_driver_installed()) {
+        return usb_serial_jtag_read_bytes(buffer, size, 0);
+    }
+    return usb_serial_jtag_ll_read_rxfifo(buffer, size);
+}
+
 void task_entry(void *)
 {
     LineAssembler assembler;
     uint8_t buffer[64];
     while (true) {
         int received = 0;
-        while ((received = usb_serial_jtag_ll_read_rxfifo(buffer, sizeof(buffer))) > 0) {
+        while ((received = read_input(buffer, sizeof(buffer))) > 0) {
             for (int i = 0; i < received; i++) {
                 if (!assembler.feed(static_cast<char>(buffer[i]))) {
                     continue;
