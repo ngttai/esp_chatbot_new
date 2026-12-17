@@ -147,3 +147,12 @@ These exclusions are recorded, not substitutions. Their hashes remain available 
   `src/speaker_ui.h`, for the Radio screen, launcher entry and navigation.
 - The existing 74-file integrity check remains enabled. Radio app sources/assets
   are tracked separately by Git, like the 2048 and Music apps.
+
+## Clock wallpaper integration integrity baseline
+
+- Vendor/import files remain unchanged in this integration, including
+  `src/flip_clock/`.
+- Refresh the `src/speaker_ui.c` hash for the wallpaper image behind the Clock
+  column and the sideways swipe that changes it; `src/speaker_ui.h` is
+  unchanged.
+- The existing 74-file integrity check remains enabled.

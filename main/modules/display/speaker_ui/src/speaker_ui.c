@@ -8,10 +8,12 @@
 #include <time.h>
 #include <math.h>
 #include "lvgl.h"
+#include "src/misc/cache/instance/lv_image_cache.h"
 #include "apps/game_2048/game_2048.h"
 #include "apps/music/music_ui.h"
 #include "apps/radio/radio_ui.h"
 #include "modules/radio/radio_playback.h"
+#include "modules/clock_wallpaper/clock_wallpaper.h"
 #include "flip_clock/flip_clock.h"
 #include "flip_clock/weather_panel.h"
 
@@ -160,11 +162,13 @@ static int page_index;
 static lv_point_t home_gesture_start;
 static lv_point_t launcher_gesture_start;
 static lv_point_t game_gesture_start;
+static lv_point_t clock_gesture_start;
 static uint32_t home_gesture_started_at;
 static int home_gesture_bar_width;
 static bool home_gesture_tracking;
 static bool launcher_gesture_tracking;
 static bool game_gesture_tracking;
+static bool clock_gesture_tracking;
 static bool quick_gesture_tracking;
 static bool quick_gesture_from_bottom;
 static lv_obj_t *quick_cpu_bar, *quick_cpu_label;
@@ -202,6 +206,7 @@ static void render_page(void);
 static void create_settings_subpages(void);
 static lv_obj_t *scaled_image(lv_obj_t *parent, const lv_image_dsc_t *source, int32_t size);
 static void quick_settings_set_y(int32_t y);
+static void clock_wallpaper_swipe(int direction);
 static void quick_settings_refresh_status(void);
 static void animate_quick_settings(int32_t target_y, bool opening);
 static void close_quick_settings_immediate(void);
@@ -521,6 +526,10 @@ static void input_gesture_event(lv_event_t *e)
                                 point.y > QUICK_GESTURE_EDGE &&
                                 point.y < SIZE - HOME_GESTURE_RANGE;
         if(game_gesture_tracking) game_gesture_start = point;
+        clock_gesture_tracking = lv_screen_active() == timer_screen &&
+                                 point.y > QUICK_GESTURE_EDGE &&
+                                 point.y < SIZE - HOME_GESTURE_RANGE;
+        if(clock_gesture_tracking) clock_gesture_start = point;
 
         /* Idle is a stripped-down "screensaver" overlay: only the long-press-to-Launcher
          * gesture (registered directly on its content object, see create_idle()) is live
@@ -587,6 +596,19 @@ static void input_gesture_event(lv_event_t *e)
     else if(code == LV_EVENT_PRESS_LOST) {
         launcher_gesture_tracking = false;
         game_gesture_tracking = false;
+        clock_gesture_tracking = false;
+    }
+
+    /* A sideways swipe on Clock moves to the next or previous wallpaper. */
+    if(code == LV_EVENT_RELEASED && clock_gesture_tracking) {
+        int distance_x = point.x - clock_gesture_start.x;
+        int distance_y = point.y - clock_gesture_start.y;
+        int distance_x_abs = distance_x < 0 ? -distance_x : distance_x;
+        int distance_y_abs = distance_y < 0 ? -distance_y : distance_y;
+        clock_gesture_tracking = false;
+        if(distance_x_abs > 40 && distance_x_abs * 100 > distance_y_abs * 173) {
+            clock_wallpaper_swipe(distance_x < 0 ? 1 : -1);
+        }
     }
 
     if(code == LV_EVENT_RELEASED && game_gesture_tracking) {
@@ -1912,6 +1934,48 @@ static void create_ai(void)
  * flip-clock animation, the custom digit font, and a compact weather panel.
  * Its data source is selected by the firmware or simulator backend. */
 static lv_obj_t *clock_date_label;
+static lv_obj_t *clock_wallpaper_image;
+static lv_image_dsc_t clock_wallpaper_descriptor;
+static uint8_t clock_wallpaper_active_ticks;
+
+/* Shows the wallpaper handed over by the loader, or the plain background. */
+static void clock_wallpaper_apply(void)
+{
+    lv_image_set_src(clock_wallpaper_image, NULL);
+    lv_image_cache_drop(&clock_wallpaper_descriptor);
+    const uint8_t *pixels = clock_wallpaper_take();
+    if(pixels == NULL) {
+        lv_obj_add_flag(clock_wallpaper_image, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    memset(&clock_wallpaper_descriptor, 0, sizeof(clock_wallpaper_descriptor));
+    clock_wallpaper_descriptor.header.magic = LV_IMAGE_HEADER_MAGIC;
+    clock_wallpaper_descriptor.header.cf = LV_COLOR_FORMAT_RGB565;
+    clock_wallpaper_descriptor.header.w = CLOCK_WALLPAPER_SIZE;
+    clock_wallpaper_descriptor.header.h = CLOCK_WALLPAPER_SIZE;
+    clock_wallpaper_descriptor.header.stride = CLOCK_WALLPAPER_SIZE * 2;
+    clock_wallpaper_descriptor.data_size = CLOCK_WALLPAPER_SIZE * CLOCK_WALLPAPER_SIZE * 2;
+    clock_wallpaper_descriptor.data = pixels;
+    lv_image_set_src(clock_wallpaper_image, &clock_wallpaper_descriptor);
+    lv_obj_remove_flag(clock_wallpaper_image, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Asks for the wallpaper file to be checked each time Clock comes to the front. */
+static void clock_wallpaper_poll(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    const bool active = lv_screen_active() == timer_screen;
+    // Check the file once the screen has been shown for a second.
+    if(!active) clock_wallpaper_active_ticks = 0;
+    else if(clock_wallpaper_active_ticks < 5 && ++clock_wallpaper_active_ticks == 5) clock_wallpaper_request();
+    if(clock_wallpaper_has_update()) clock_wallpaper_apply();
+}
+
+/* Changes the wallpaper once the screen has settled. */
+static void clock_wallpaper_swipe(int direction)
+{
+    if(clock_wallpaper_active_ticks >= 5) clock_wallpaper_step(direction);
+}
 
 static void clock_date_update(lv_timer_t *t)
 {
@@ -1930,6 +1994,13 @@ static void create_timer(void)
 {
     timer_screen = lv_obj_create(NULL);
     lv_obj_t *content = screen_content(timer_screen, BG);
+
+    clock_wallpaper_image = lv_image_create(content);
+    bare(clock_wallpaper_image);
+    lv_obj_set_size(clock_wallpaper_image, SIZE, SIZE);
+    lv_obj_center(clock_wallpaper_image);
+    lv_obj_add_flag(clock_wallpaper_image, LV_OBJ_FLAG_HIDDEN);
+    lv_timer_create(clock_wallpaper_poll, 200, NULL);
 
     /* Column of [flip clock, date chip, compact weather], horizontally
      * centered -- same composition as HTC_Flip_Clock_with_weather's own
