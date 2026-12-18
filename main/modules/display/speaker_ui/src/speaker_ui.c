@@ -1937,6 +1937,7 @@ static lv_obj_t *clock_date_label;
 static lv_obj_t *clock_wallpaper_image;
 static lv_image_dsc_t clock_wallpaper_descriptor;
 static uint8_t clock_wallpaper_active_ticks;
+static lv_timer_t *clock_wallpaper_frame_timer;
 
 /* Shows the wallpaper handed over by the loader, or the plain background. */
 static void clock_wallpaper_apply(void)
@@ -1967,7 +1968,23 @@ static void clock_wallpaper_poll(lv_timer_t *t)
     const bool active = lv_screen_active() == timer_screen;
     // Check the file once the screen has been shown for a second.
     if(!active) clock_wallpaper_active_ticks = 0;
-    else if(clock_wallpaper_active_ticks < 5 && ++clock_wallpaper_active_ticks == 5) clock_wallpaper_request();
+    else if(clock_wallpaper_active_ticks < 5) clock_wallpaper_active_ticks++;
+    const bool settled = clock_wallpaper_active_ticks >= 5;
+    clock_wallpaper_set_visible(settled && !quick_open && !speaker_ui_is_quick_transitioning());
+    if(settled && clock_wallpaper_active_ticks == 5) {
+        clock_wallpaper_active_ticks = 6;
+        clock_wallpaper_request();
+    }
+    if(clock_wallpaper_has_update()) clock_wallpaper_apply();
+    // Frames of an animation are picked up by the faster timer.
+    if(clock_wallpaper_is_playing()) lv_timer_resume(clock_wallpaper_frame_timer);
+    else lv_timer_pause(clock_wallpaper_frame_timer);
+}
+
+/* Shows each new frame of a running animation. */
+static void clock_wallpaper_frame(lv_timer_t *t)
+{
+    LV_UNUSED(t);
     if(clock_wallpaper_has_update()) clock_wallpaper_apply();
 }
 
@@ -2001,6 +2018,8 @@ static void create_timer(void)
     lv_obj_center(clock_wallpaper_image);
     lv_obj_add_flag(clock_wallpaper_image, LV_OBJ_FLAG_HIDDEN);
     lv_timer_create(clock_wallpaper_poll, 200, NULL);
+    clock_wallpaper_frame_timer = lv_timer_create(clock_wallpaper_frame, 20, NULL);
+    lv_timer_pause(clock_wallpaper_frame_timer);
 
     /* Column of [flip clock, date chip, compact weather], horizontally
      * centered -- same composition as HTC_Flip_Clock_with_weather's own

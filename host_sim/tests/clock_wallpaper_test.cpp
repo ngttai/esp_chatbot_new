@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -281,6 +282,166 @@ int test_step(const fs::path &root)
     return 0;
 }
 
+struct Stream {
+    std::vector<uint8_t> bytes;
+    size_t position = 0;
+    size_t piece = 4096;
+    static size_t read(void *context, uint8_t *data, size_t size)
+    {
+        auto *stream = static_cast<Stream *>(context);
+        const size_t count = std::min({size, stream->piece, stream->bytes.size() - stream->position});
+        std::copy_n(stream->bytes.begin() + stream->position, count, data);
+        stream->position += count;
+        return count;
+    }
+};
+
+void append(std::vector<uint8_t> &to, const std::vector<uint8_t> &from) { to.insert(to.end(), from.begin(), from.end()); }
+
+int test_frames()
+{
+    using Result = FrameReader::Result;
+    const std::vector<uint8_t> first = jpeg(kSize, kSize);
+    const std::vector<uint8_t> second = jpeg(kSize, kSize, false, true);
+    const std::vector<uint8_t> small = jpeg(16, 16);
+    std::vector<uint8_t> buffer(kMaxFrame);
+    const uint8_t *frame = nullptr;
+    size_t size = 0;
+
+    CHECK(is_animation("a.mjpeg") && is_animation("B.MJPG") && !is_animation("a.jpg") && !is_animation("mjpeg"));
+
+    // Frames come out whole whatever the size of the pieces read.
+    for (size_t piece : {size_t(1), size_t(7), size_t(4096), kMaxFrame}) {
+        Stream stream;
+        stream.piece = piece;
+        append(stream.bytes, first);
+        append(stream.bytes, second);
+        append(stream.bytes, small);
+        FrameReader reader(buffer.data(), buffer.size());
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::Frame);
+        CHECK(size == first.size() && std::equal(first.begin(), first.end(), frame));
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::Frame);
+        CHECK(size == second.size() && std::equal(second.begin(), second.end(), frame));
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::Frame);
+        CHECK(size == small.size() && std::equal(small.begin(), small.end(), frame));
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::End);
+        // The source starts again after the end.
+        stream.position = 0;
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::Frame);
+        CHECK(size == first.size());
+    }
+
+    // Bytes between frames are skipped and a cut last frame is dropped.
+    {
+        Stream stream;
+        stream.bytes = {0x00, 0xFF, 0x12, 0xD8, 0xFF};
+        append(stream.bytes, first);
+        stream.bytes.insert(stream.bytes.end(), {0xAA, 0xFF, 0xD9, 0x00});
+        append(stream.bytes, second);
+        stream.bytes.insert(stream.bytes.end(), first.begin(), first.begin() + first.size() / 2);
+        FrameReader reader(buffer.data(), buffer.size());
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::Frame);
+        CHECK(size == first.size() && std::equal(first.begin(), first.end(), frame));
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::Frame);
+        CHECK(size == second.size() && std::equal(second.begin(), second.end(), frame));
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::End);
+    }
+
+    // A frame larger than the buffer is reported, then reading goes on.
+    {
+        Stream stream;
+        append(stream.bytes, first);
+        append(stream.bytes, small);
+        std::vector<uint8_t> tight(small.size() + 64);
+        FrameReader reader(tight.data(), tight.size());
+        CHECK(first.size() > tight.size());
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::TooLarge);
+        Result result = Result::TooLarge;
+        while (result == Result::TooLarge) result = reader.next(Stream::read, &stream, frame, size);
+        CHECK(result == Result::Frame && size == small.size());
+    }
+
+    // No frame at all.
+    {
+        Stream stream;
+        stream.bytes.assign(1000, 0x55);
+        FrameReader reader(buffer.data(), buffer.size());
+        CHECK(reader.next(Stream::read, &stream, frame, size) == Result::End);
+        Stream empty;
+        CHECK(reader.next(Stream::read, &empty, frame, size) == Result::End);
+    }
+    return 0;
+}
+
+// Runs last in the same directory, which holds clock.jpg (blue left half) by then.
+int test_animation(const fs::path &root)
+{
+    const fs::path directory = root / "wallpaper";
+    std::vector<uint8_t> film;
+    append(film, jpeg(kSize, kSize));
+    append(film, jpeg(kSize, kSize, false, true));
+    write(directory / "film.mjpeg", film);
+    std::vector<uint8_t> wrong;
+    append(wrong, jpeg(kSize / 2, kSize / 2));
+    write(directory / "zz-wrong.mjpeg", wrong);
+    // Order: clock.jpg, film.mjpeg, zz-wrong.mjpeg.
+
+    const auto next_frame = []() -> const uint8_t * {
+        return wait_for([] { return clock_wallpaper_has_update(); }) ? clock_wallpaper_take() : nullptr;
+    };
+
+    clock_wallpaper_set_visible(true);
+    clock_wallpaper_step(1);
+    // The two frames alternate while the animation runs.
+    const uint8_t *shown = next_frame();
+    CHECK(shown && red(pixel(shown, 8, 8)));
+    CHECK(wait_for([] { return clock_wallpaper_is_playing(); }));
+    for (int i = 0; i < 2; ++i) {
+        shown = next_frame();
+        CHECK(shown && blue(pixel(shown, 8, 8)));
+        shown = next_frame();
+        CHECK(shown && red(pixel(shown, 8, 8)));
+    }
+    CHECK(read_selection(directory.c_str()) == "film.mjpeg");
+
+    // A frame that is not taken holds the animation back instead of piling up.
+    CHECK(wait_for([] { return clock_wallpaper_has_update(); }));
+    std::this_thread::sleep_for(400ms);
+    const uint8_t *held = clock_wallpaper_take();
+    CHECK(held && !clock_wallpaper_has_update());
+
+    // Hidden: the animation stops and the last frame stays.
+    clock_wallpaper_set_visible(false);
+    CHECK(wait_for([] { return !clock_wallpaper_is_playing(); }));
+    if (clock_wallpaper_has_update()) clock_wallpaper_take();
+    std::this_thread::sleep_for(300ms);
+    CHECK(!clock_wallpaper_has_update());
+
+    // Visible again: it starts from the first frame.
+    clock_wallpaper_set_visible(true);
+    shown = next_frame();
+    CHECK(shown && red(pixel(shown, 8, 8)));
+    CHECK(wait_for([] { return clock_wallpaper_is_playing(); }));
+
+    // A file with frames of another size is refused.
+    clock_wallpaper_step(1);
+    CHECK(wait_for([] { return !clock_wallpaper_is_playing(); }));
+    CHECK(wait_for([&] {
+        if (clock_wallpaper_has_update()) shown = clock_wallpaper_take();
+        return shown == nullptr;
+    }));
+
+    // Back to a still picture.
+    clock_wallpaper_step(1);
+    CHECK(wait_for([&] {
+        if (clock_wallpaper_has_update()) shown = clock_wallpaper_take();
+        return shown && blue(pixel(shown, 8, 8));
+    }));
+    CHECK(!clock_wallpaper_is_playing());
+    CHECK(read_selection(directory.c_str()) == "clock.jpg");
+    return 0;
+}
+
 } // namespace
 
 int main()
@@ -289,7 +450,7 @@ int main()
     char *base = mkdtemp(pattern);
     CHECK(base);
     const fs::path root(base);
-    const int result = test_load(root) || test_tracker() || test_selection(root) || test_service(root) || test_step(root);
+    const int result = test_load(root) || test_tracker() || test_selection(root) || test_frames() || test_service(root) || test_step(root) || test_animation(root);
     fs::remove_all(root);
     return result;
 }

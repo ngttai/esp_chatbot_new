@@ -1,6 +1,7 @@
 #include "jpeg_rgb565.hpp"
 
 #include <cstdlib>
+#include <cstring>
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #include "esp_jpeg_dec.h"
@@ -99,5 +100,53 @@ Buffer decode_jpeg_rgb565(const Buffer &encoded, size_t size, unsigned max_dimen
     return state->pixels;
 #endif
 }
+
+#ifdef ESP_PLATFORM
+FrameDecoder::FrameDecoder()
+{
+    jpeg_dec_config_t config = DEFAULT_JPEG_DEC_CONFIG();
+    config.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
+    jpeg_dec_handle_t decoder = nullptr;
+    if (jpeg_dec_open(&config, &decoder) == JPEG_ERR_OK) handle_ = decoder;
+}
+
+FrameDecoder::~FrameDecoder()
+{
+    if (handle_) jpeg_dec_close(static_cast<jpeg_dec_handle_t>(handle_));
+}
+
+bool FrameDecoder::decode(const uint8_t *data, size_t size, unsigned width, unsigned height, uint8_t *out)
+{
+    if (!handle_ || !data || !out) return false;
+    auto decoder = static_cast<jpeg_dec_handle_t>(handle_);
+    jpeg_dec_io_t io{};
+    io.inbuf = const_cast<uint8_t *>(data);
+    io.inbuf_len = static_cast<int>(size);
+    jpeg_dec_header_info_t header{};
+    int length = 0;
+    if (jpeg_dec_parse_header(decoder, &io, &header) != JPEG_ERR_OK) return false;
+    if (header.width != width || header.height != height) return false;
+    if (jpeg_dec_get_outbuf_len(decoder, &length) != JPEG_ERR_OK) return false;
+    if (size_t(length) != size_t(width) * height * 2) return false;
+    io.outbuf = out;
+    return jpeg_dec_process(decoder, &io) == JPEG_ERR_OK;
+}
+#else
+FrameDecoder::FrameDecoder() = default;
+FrameDecoder::~FrameDecoder() = default;
+
+bool FrameDecoder::decode(const uint8_t *data, size_t size, unsigned width, unsigned height, uint8_t *out)
+{
+    if (!data || !out) return false;
+    unsigned decoded_width = 0;
+    unsigned decoded_height = 0;
+    const Buffer borrowed(const_cast<uint8_t *>(data), [](uint8_t *) {});
+    const Buffer pixels = decode_jpeg_rgb565(borrowed, size, width > height ? width : height,
+                                             decoded_width, decoded_height);
+    if (!pixels || decoded_width != width || decoded_height != height) return false;
+    memcpy(out, pixels.get(), size_t(width) * height * 2);
+    return true;
+}
+#endif
 
 } // namespace image

@@ -153,6 +153,6 @@ These exclusions are recorded, not substitutions. Their hashes remain available 
 - Vendor/import files remain unchanged in this integration, including
   `src/flip_clock/`.
 - Refresh the `src/speaker_ui.c` hash for the wallpaper image behind the Clock
-  column and the sideways swipe that changes it; `src/speaker_ui.h` is
-  unchanged.
+  column, the sideways swipe that changes it and the frame timer of an
+  animated wallpaper; `src/speaker_ui.h` is unchanged.
 - The existing 74-file integrity check remains enabled.
