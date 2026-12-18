@@ -29,3 +29,26 @@ Radio app reads it each time the screen opens, so the list can be edited
 without rebuilding. Each entry needs a `name` and an `http://` or `https://`
 `url` (MP3, AAC or HLS audio). Up to 100 stations and 64 KB are read; names are
 shown without diacritics.
+
+# Clock wallpaper
+
+Copy one or more `.jpg` pictures to `/wallpaper/` in the SD card root. Clock
+shows one behind the time, date and weather and checks it each time the screen
+opens. Swipe left or right on Clock to move to the next or previous picture, in
+name order; the choice is kept in `/wallpaper/selected.txt`. Until a picture is
+chosen Clock uses `clock.jpg`, or the first picture when there is none. Without
+pictures, or when the chosen file cannot be used, Clock keeps its plain
+background.
+
+- Baseline JPEG only; progressive JPEG is not supported.
+- 360×360 is shown as it is. Other sizes up to 1024×1024 are cropped to the
+  centred square and scaled.
+- At most 512 KB each, and at most 64 pictures.
+
+Example:
+
+```sh
+ffmpeg -i input.png \
+  -vf "scale=360:360:force_original_aspect_ratio=increase,crop=360:360" \
+  -pix_fmt yuvj420p -q:v 3 clock.jpg
+```

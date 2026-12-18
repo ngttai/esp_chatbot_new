@@ -5,27 +5,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#ifdef ESP_PLATFORM
-#include "esp_heap_caps.h"
-#include "esp_jpeg_dec.h"
-#else
-#include <csetjmp>
-#include <jpeglib.h>
-#endif
+#include "modules/image/jpeg_rgb565.hpp"
 
 namespace music {
 namespace {
 constexpr size_t kMaxEncoded = 512 * 1024;
 constexpr unsigned kMaxDimension = 1024;
-using Buffer = std::shared_ptr<uint8_t>;
-Buffer allocate(size_t size)
-{
-#ifdef ESP_PLATFORM
-    return Buffer(static_cast<uint8_t *>(heap_caps_aligned_alloc(16, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), free);
-#else
-    return Buffer(static_cast<uint8_t *>(malloc(size)), free);
-#endif
-}
+using image::allocate;
+using image::Buffer;
 bool cancelled(const ParseOptions &o) { return o.cancelled && o.cancelled(o.ctx); }
 uint32_t be32(const uint8_t *p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
 uint32_t sync32(const uint8_t *p) { return uint32_t(p[0] & 127) << 21 | uint32_t(p[1] & 127) << 14 | uint32_t(p[2] & 127) << 7 | (p[3] & 127); }
@@ -105,80 +92,6 @@ Buffer embedded(FILE *f, size_t &image_size, const ParseOptions &o)
     image_size = fallback_size;
     return fallback;
 }
-#ifndef ESP_PLATFORM
-struct JpegError { jpeg_error_mgr base; jmp_buf jump; };
-void jpeg_failed(j_common_ptr ptr) { longjmp(reinterpret_cast<JpegError *>(ptr->err)->jump, 1); }
-#endif
-Buffer decode(const Buffer &encoded, size_t size, unsigned &width, unsigned &height)
-{
-#ifdef ESP_PLATFORM
-    jpeg_dec_config_t config = DEFAULT_JPEG_DEC_CONFIG();
-    config.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
-    jpeg_dec_handle_t decoder = nullptr;
-    if (jpeg_dec_open(&config, &decoder) != JPEG_ERR_OK) return {};
-    jpeg_dec_io_t io{};
-    io.inbuf = encoded.get();
-    io.inbuf_len = static_cast<int>(size);
-    jpeg_dec_header_info_t header{};
-    Buffer pixels;
-    int length = 0;
-    if (jpeg_dec_parse_header(decoder, &io, &header) == JPEG_ERR_OK && header.width && header.height &&
-        header.width <= kMaxDimension && header.height <= kMaxDimension &&
-        jpeg_dec_get_outbuf_len(decoder, &length) == JPEG_ERR_OK &&
-        size_t(length) >= size_t(header.width) * header.height * 2 &&
-        size_t(length) <= size_t(kMaxDimension) * kMaxDimension * 2) {
-        pixels = allocate(length);
-        io.outbuf = pixels.get();
-        if (!pixels || jpeg_dec_process(decoder, &io) != JPEG_ERR_OK) pixels.reset();
-        width = header.width;
-        height = header.height;
-    }
-    jpeg_dec_close(decoder);
-    return pixels;
-#else
-    // All state changed by libjpeg lives on the heap across its error longjmp.
-    struct State {
-        jpeg_decompress_struct decoder{};
-        JpegError error{};
-        Buffer pixels;
-        Buffer row;
-    };
-    auto state = std::make_unique<State>();
-    auto *decoder = &state->decoder;
-    state->row = allocate(kMaxDimension * 3);
-    if (!state->row) return {};
-    decoder->err = jpeg_std_error(&state->error.base);
-    state->error.base.error_exit = jpeg_failed;
-    if (setjmp(state->error.jump)) { jpeg_destroy_decompress(decoder); return {}; }
-    jpeg_create_decompress(decoder);
-    jpeg_mem_src(decoder, encoded.get(), size);
-    jpeg_read_header(decoder, TRUE);
-    if (decoder->progressive_mode || !decoder->image_width || !decoder->image_height ||
-        decoder->image_width > kMaxDimension || decoder->image_height > kMaxDimension) {
-        jpeg_destroy_decompress(decoder); return {};
-    }
-    decoder->out_color_space = JCS_RGB;
-    jpeg_start_decompress(decoder);
-    width = decoder->output_width;
-    height = decoder->output_height;
-    state->pixels = allocate(size_t(width) * height * 2);
-    if (!state->pixels) { jpeg_destroy_decompress(decoder); return {}; }
-    while (decoder->output_scanline < height) {
-        const unsigned y = decoder->output_scanline;
-        JSAMPROW rows[] = {state->row.get()};
-        jpeg_read_scanlines(decoder, rows, 1);
-        for (unsigned x = 0; x < width; ++x) {
-            const uint8_t *rgb = state->row.get() + x * 3;
-            const uint16_t pixel = uint16_t(rgb[0] >> 3) << 11 | uint16_t(rgb[1] >> 2) << 5 | (rgb[2] >> 3);
-            state->pixels.get()[(y * width + x) * 2] = pixel & 255;
-            state->pixels.get()[(y * width + x) * 2 + 1] = pixel >> 8;
-        }
-    }
-    jpeg_finish_decompress(decoder);
-    jpeg_destroy_decompress(decoder);
-    return state->pixels;
-#endif
-}
 } // namespace
 CoverPtr load_cover(const char *path, const ParseOptions &options)
 {
@@ -207,7 +120,7 @@ CoverPtr load_cover(const char *path, const ParseOptions &options)
     }
     if (!encoded || cancelled(options)) return {};
     unsigned width = 0, height = 0;
-    const auto decoded = decode(encoded, size, width, height);
+    const auto decoded = image::decode_jpeg_rgb565(encoded, size, kMaxDimension, width, height);
     if (!decoded || cancelled(options)) return {};
     auto result = std::make_shared<CoverImage>();
     constexpr unsigned target = CoverImage::kSize;

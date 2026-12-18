@@ -185,6 +185,9 @@ add_executable(esp_chatbot_host_sim
     volume_adapter.cpp
     weather_adapter.cpp
     wifi_adapter.cpp
+    "${PROJECT_ROOT}/main/modules/clock_wallpaper/clock_wallpaper.cpp"
+    "${PROJECT_ROOT}/main/modules/clock_wallpaper/clock_wallpaper_core.cpp"
+    "${PROJECT_ROOT}/main/modules/image/jpeg_rgb565.cpp"
     "${PROJECT_ROOT}/main/modules/music/id3_parser.cpp"
     "${PROJECT_ROOT}/main/modules/music/music_audio_backend.cpp"
     "${PROJECT_ROOT}/main/modules/music/music_data.cpp"
@@ -312,6 +315,7 @@ if(BUILD_TESTING)
     add_test(NAME music_playback_stop_retry COMMAND music_playback_stop_retry_test)
     add_executable(music_data_cover_test
         "${HOST_SIM_DIR}/tests/music_data_cover_test.cpp"
+        "${PROJECT_ROOT}/main/modules/image/jpeg_rgb565.cpp"
         "${PROJECT_ROOT}/main/modules/music/id3_parser.cpp"
         "${PROJECT_ROOT}/main/modules/music/music_data.cpp"
         "${PROJECT_ROOT}/main/modules/music/music_cover.cpp"
@@ -321,6 +325,15 @@ if(BUILD_TESTING)
     target_link_libraries(music_data_cover_test PRIVATE Threads::Threads JPEG::JPEG)
     add_test(NAME music_data_cover COMMAND music_data_cover_test)
     set_tests_properties(music_data_cover PROPERTIES TIMEOUT 30)
+    add_executable(clock_wallpaper_test
+        "${HOST_SIM_DIR}/tests/clock_wallpaper_test.cpp"
+        "${PROJECT_ROOT}/main/modules/clock_wallpaper/clock_wallpaper.cpp"
+        "${PROJECT_ROOT}/main/modules/clock_wallpaper/clock_wallpaper_core.cpp"
+        "${PROJECT_ROOT}/main/modules/image/jpeg_rgb565.cpp")
+    target_include_directories(clock_wallpaper_test PRIVATE "${PROJECT_ROOT}/main")
+    target_link_libraries(clock_wallpaper_test PRIVATE Threads::Threads JPEG::JPEG)
+    add_test(NAME clock_wallpaper COMMAND clock_wallpaper_test)
+    set_tests_properties(clock_wallpaper PROPERTIES TIMEOUT 30)
     add_executable(panel_power_test "${HOST_SIM_DIR}/tests/panel_power_test.cpp")
     target_include_directories(panel_power_test PRIVATE "${PROJECT_ROOT}/main")
     add_test(NAME panel_power COMMAND panel_power_test)
