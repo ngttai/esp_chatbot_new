@@ -52,3 +52,29 @@ ffmpeg -i input.png \
   -vf "scale=360:360:force_original_aspect_ratio=increase,crop=360:360" \
   -pix_fmt yuvj420p -q:v 3 clock.jpg
 ```
+
+## Animated wallpaper
+
+A `.mjpeg` file in the same folder plays as a moving wallpaper. It is chosen by
+the same swipe as the pictures and loops while Clock is on screen. Playback
+stops while the display is dimmed or asleep, while Quick Settings is open and
+when Clock is left.
+
+- The file is baseline JPEG frames one after another, with no container.
+- Every frame must be exactly 360×360 and at most 64 KB.
+- The file has no frame rate of its own. The firmware plays it at
+  `CONFIG_CLOCK_WALLPAPER_FPS`, 10 frames per second by default; encode the
+  file at the same rate.
+- A frame that cannot be decoded stops playback at the last good frame.
+
+Example:
+
+```sh
+ffmpeg -i input.mp4 \
+  -vf "fps=10,scale=360:360:force_original_aspect_ratio=increase,crop=360:360" \
+  -an -c:v mjpeg -pix_fmt yuvj420p -q:v 5 -f mjpeg clock.mjpeg
+```
+
+Xiaozhi releases the microphone, wake word and voice session while Clock is
+open, as it does for Music and Radio, and returns to waiting for the wake word
+when Clock is left.

@@ -19,6 +19,12 @@ void clock_wallpaper_request(void);
  * and remembers the choice. Returns at once. */
 void clock_wallpaper_step(int direction);
 
+/* Tells whether Clock is on screen and uncovered. Animations run only then. */
+void clock_wallpaper_set_visible(bool visible);
+
+/* True while an animation is running. */
+bool clock_wallpaper_is_playing(void);
+
 /* True when a wallpaper other than the one taken last is ready. */
 bool clock_wallpaper_has_update(void);
 

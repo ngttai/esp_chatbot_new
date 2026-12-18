@@ -26,15 +26,17 @@ std::string lower(std::string text)
     return text;
 }
 
-bool is_jpeg_name(const std::string &name)
+bool ends_with(const std::string &name, const char *suffix)
+{
+    const std::string text = lower(name);
+    const size_t length = strlen(suffix);
+    return text.size() > length && text.compare(text.size() - length, length, suffix) == 0;
+}
+
+bool is_wallpaper_name(const std::string &name)
 {
     if (name.empty() || name[0] == '.') return false;
-    const std::string text = lower(name);
-    const auto ends_with = [&text](const char *suffix) {
-        const size_t length = strlen(suffix);
-        return text.size() > length && text.compare(text.size() - length, length, suffix) == 0;
-    };
-    return ends_with(".jpg") || ends_with(".jpeg");
+    return ends_with(name, ".jpg") || ends_with(name, ".jpeg") || is_animation(name);
 }
 
 } // namespace
@@ -60,6 +62,106 @@ bool stat_file(const char *path, FileStamp &stamp)
     return true;
 }
 
+bool is_animation(const std::string &name)
+{
+    return ends_with(name, ".mjpeg") || ends_with(name, ".mjpg");
+}
+
+FrameReader::Parse FrameReader::parse(size_t &length, size_t &skip)
+{
+    // Drop anything before the start marker.
+    size_t start = 0;
+    while (start + 1 < fill_ && !(data_[start] == 0xFF && data_[start + 1] == 0xD8)) ++start;
+    if (start > 0) {
+        skip = start;
+        return Parse::Skip;
+    }
+    if (fill_ < 2) return Parse::NeedMore;
+
+    size_t pos = scan_ > 2 ? scan_ : 2;
+    bool in_scan = scan_ > 2;
+    for (;;) {
+        if (in_scan) {
+            // Entropy data: a marker other than a stuffed zero or a restart ends it.
+            while (pos + 1 < fill_) {
+                if (data_[pos] != 0xFF) { ++pos; continue; }
+                const uint8_t code = data_[pos + 1];
+                if (code == 0x00 || (code >= 0xD0 && code <= 0xD7)) { pos += 2; continue; }
+                if (code == 0xFF) { ++pos; continue; }
+                break;
+            }
+            if (pos + 1 >= fill_) {
+                scan_ = pos;
+                return Parse::NeedMore;
+            }
+            in_scan = false;
+        }
+        if (pos + 1 >= fill_) return Parse::NeedMore;
+        if (data_[pos] != 0xFF) {
+            skip = 2;
+            return Parse::Skip;
+        }
+        const uint8_t code = data_[pos + 1];
+        if (code == 0xFF) { ++pos; continue; }
+        if (code == 0xD9) {
+            length = pos + 2;
+            return Parse::Complete;
+        }
+        if (code == 0xD8 || code == 0x01 || (code >= 0xD0 && code <= 0xD7)) { pos += 2; continue; }
+        if (pos + 3 >= fill_) return Parse::NeedMore;
+        const size_t segment = size_t(data_[pos + 2]) << 8 | data_[pos + 3];
+        if (segment < 2) {
+            skip = 2;
+            return Parse::Skip;
+        }
+        if (pos + 2 + segment > fill_) return Parse::NeedMore;
+        pos += 2 + segment;
+        if (code == 0xDA) {
+            in_scan = true;
+            scan_ = pos;
+        }
+    }
+}
+
+FrameReader::Result FrameReader::next(Source source, void *context, const uint8_t *&frame, size_t &size)
+{
+    const auto drop = [this](size_t count) {
+        memmove(data_, data_ + count, fill_ - count);
+        fill_ -= count;
+        scan_ = 0;
+    };
+    if (frame_ > 0) {
+        drop(frame_);
+        frame_ = 0;
+    }
+    for (;;) {
+        size_t length = 0;
+        size_t skip = 0;
+        switch (parse(length, skip)) {
+        case Parse::Complete:
+            frame = data_;
+            size = length;
+            frame_ = length;
+            return Result::Frame;
+        case Parse::Skip:
+            drop(skip);
+            continue;
+        case Parse::NeedMore:
+            break;
+        }
+        if (fill_ == capacity_) {
+            reset();
+            return Result::TooLarge;
+        }
+        const size_t count = source(context, data_ + fill_, capacity_ - fill_);
+        if (count == 0) {
+            reset();
+            return Result::End;
+        }
+        fill_ += count;
+    }
+}
+
 std::vector<std::string> list_files(const char *directory)
 {
     std::vector<std::string> names;
@@ -68,7 +170,7 @@ std::vector<std::string> list_files(const char *directory)
     while (names.size() < kMaxFiles) {
         const dirent *entry = readdir(dir);
         if (!entry) break;
-        if (entry->d_type != DT_DIR && is_jpeg_name(entry->d_name)) names.emplace_back(entry->d_name);
+        if (entry->d_type != DT_DIR && is_wallpaper_name(entry->d_name)) names.emplace_back(entry->d_name);
     }
     closedir(dir);
     std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b) {
@@ -104,7 +206,7 @@ std::string read_selection(const char *directory)
     if (!file.f || !fgets(text, sizeof(text), file.f)) return {};
     std::string name(text);
     while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.pop_back();
-    return is_jpeg_name(name) && name.find('/') == std::string::npos ? name : std::string();
+    return is_wallpaper_name(name) && name.find('/') == std::string::npos ? name : std::string();
 }
 
 void write_selection(const char *directory, const std::string &name)

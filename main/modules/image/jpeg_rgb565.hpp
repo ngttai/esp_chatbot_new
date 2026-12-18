@@ -17,4 +17,20 @@ Buffer allocate(size_t size);
 Buffer decode_jpeg_rgb565(const Buffer &encoded, size_t size, unsigned max_dimension,
                           unsigned &width, unsigned &height);
 
+// Decodes baseline JPEG frames of one fixed size into caller buffers.
+class FrameDecoder {
+public:
+    FrameDecoder();
+    ~FrameDecoder();
+    FrameDecoder(const FrameDecoder &) = delete;
+    FrameDecoder &operator=(const FrameDecoder &) = delete;
+
+    // `out` comes from allocate() and holds width * height * 2 bytes. Returns
+    // false when the frame is unusable or has another size.
+    bool decode(const uint8_t *data, size_t size, unsigned width, unsigned height, uint8_t *out);
+
+private:
+    void *handle_ = nullptr;
+};
+
 } // namespace image

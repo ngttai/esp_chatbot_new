@@ -12,6 +12,7 @@ inline constexpr unsigned kSize = 360;
 inline constexpr size_t kMaxEncoded = 512 * 1024;
 inline constexpr unsigned kMaxDimension = 1024;
 inline constexpr size_t kMaxFiles = 64;
+inline constexpr size_t kMaxFrame = 64 * 1024;
 
 // kSize x kSize RGB565 in native little-endian order.
 using Pixels = std::shared_ptr<uint8_t>;
@@ -39,7 +40,41 @@ bool stat_file(const char *path, FileStamp &stamp);
 // Reads a baseline JPEG and scales its centred square to kSize x kSize.
 LoadResult load_static(const char *path, Pixels &pixels);
 
-// Lists the JPEG file names in a directory, sorted, at most kMaxFiles.
+// True for a file of JPEG frames one after another, by its name.
+bool is_animation(const std::string &name);
+
+// Cuts a stream of JPEG frames into single frames.
+class FrameReader {
+public:
+    enum class Result : uint8_t {
+        Frame,     // one frame is ready
+        End,       // the stream ended
+        TooLarge,  // a frame does not fit in the buffer
+    };
+
+    // Fills up to `size` bytes and returns how many it got; 0 at the end.
+    using Source = size_t (*)(void *context, uint8_t *data, size_t size);
+
+    FrameReader(uint8_t *buffer, size_t capacity): data_(buffer), capacity_(capacity) {}
+
+    // Forgets buffered bytes, for a source that starts again.
+    void reset() { fill_ = 0; frame_ = 0; scan_ = 0; }
+
+    // On Frame, `frame` points at `size` bytes that stay valid until the next call.
+    Result next(Source source, void *context, const uint8_t *&frame, size_t &size);
+
+private:
+    enum class Parse : uint8_t { Complete, NeedMore, Skip };
+    Parse parse(size_t &length, size_t &skip);
+
+    uint8_t *data_;
+    size_t capacity_;
+    size_t fill_ = 0;
+    size_t frame_ = 0;  // bytes of the frame handed out last
+    size_t scan_ = 0;   // where the search for the end resumes
+};
+
+// Lists the picture and animation file names in a directory, sorted, at most kMaxFiles.
 std::vector<std::string> list_files(const char *directory);
 
 // Picks the name `step` places after `current`, wrapping around. With no step it
